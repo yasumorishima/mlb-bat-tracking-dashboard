@@ -43,9 +43,9 @@ flowchart LR
 
 - [Streamlit](https://streamlit.io/)
 - [savant-extras](https://github.com/yasumorishima/savant-extras) — bat tracking data retrieval with date range support
-- [pybaseball](https://github.com/jldbc/pybaseball) — batting/pitching stats
+- [MLB Stats API](https://statsapi.mlb.com/) — teams, wRC+ and pitching stats (ERA / FIP / K/9 / BB/9), keyless; Data © MLB Advanced Media, terms <http://gdx.mlb.com/components/copyright.txt> (`mlb_stats.py`; until 2026-12 these came from FanGraphs via pybaseball, which Streamlit Cloud could no longer reach)
 - [matplotlib](https://matplotlib.org/) + [matplotlib-fontja](https://pypi.org/project/matplotlib-fontja/) — charts with Japanese font support
-- Data source: [Baseball Savant](https://baseballsavant.mlb.com/) (Hawk-Eye)
+- Data source: [Baseball Savant](https://baseballsavant.mlb.com/) (Hawk-Eye) and the MLB Stats API
 
 ## Local Setup
 

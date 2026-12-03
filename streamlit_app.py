@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 import numpy as np
 import matplotlib_fontja  # noqa: F401  — enables Japanese fonts in matplotlib (Python 3.12+ compatible)
-from pybaseball import batting_stats, pitching_stats
+import mlb_stats
 
 from savant_extras import bat_tracking, bat_tracking_monthly, bat_tracking_splits
 from wbc_rosters import WBC_ROSTERS
@@ -156,6 +156,7 @@ T = {
         "col_k9": "Avg K/9",
         "col_bb9": "Avg BB/9",
         "no_pitch_data": "No pitching data available.",
+        "no_team_data": "Team data could not be loaded.",
         "col_country": "Country",
         "col_batters": "# Batters",
         "col_bat_speed": "Avg Bat Speed",
@@ -327,6 +328,7 @@ powered by [savant-extras](https://github.com/yasumorishima/savant-extras).
         "col_k9": "平均K/9",
         "col_bb9": "平均BB/9",
         "no_pitch_data": "投球データがありません。",
+        "no_team_data": "チームのデータを読み込めませんでした。",
         "col_country": "国",
         "col_batters": "打者数",
         "col_bat_speed": "平均バットスピード",
@@ -444,29 +446,32 @@ def load_bat_data(year: int, player_type: str) -> pd.DataFrame:
     return df
 
 
-@st.cache_data(show_spinner=False)
-def load_team_lookup(year: int) -> dict[str, str]:
-    try:
-        bs = batting_stats(year, qual=10)[["Name", "Team"]]
-        ps = pitching_stats(year, qual=1)[["Name", "Team"]]
-        combined = pd.concat([bs, ps]).drop_duplicates("Name")
-        return dict(zip(combined["Name"], combined["Team"]))
-    except Exception:
-        return {}
+# Team, wRC+ and pitching stats come from the MLB Stats API (mlb_stats.py). These raise on a
+# network/API error; the caller shows the error instead of an empty table.
+@st.cache_data(show_spinner=False, ttl=6 * 3600)
+def load_hitting_stats(year: int) -> pd.DataFrame:
+    return mlb_stats.hitting(year)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=6 * 3600)
+def load_pitching_stats(year: int) -> pd.DataFrame:
+    return mlb_stats.pitching(year)
+
+
+def load_team_lookup(year: int) -> dict[int, str]:
+    """MLBAM id -> team abbreviation (team at the end of the season)."""
+    combined = pd.concat([load_hitting_stats(year)[["id", "Team"]],
+                          load_pitching_stats(year)[["id", "Team"]]]).drop_duplicates("id")
+    return dict(zip(combined["id"], combined["Team"]))
+
+
 def load_pitching_data(year: int) -> pd.DataFrame:
-    try:
-        df = pitching_stats(year, qual=20)[
-            ["Name", "Team", "ERA", "FIP", "K/9", "BB/9", "IP", "W", "L", "SV"]
-        ].copy()
-        df["name_lf"] = df["Name"].apply(
-            lambda n: f"{n.split()[-1]}, {' '.join(n.split()[:-1])}"
-        )
-        return df
-    except Exception:
-        return pd.DataFrame()
+    df = load_pitching_stats(year)
+    df = df[df["IP"] >= 20].drop(columns="id").reset_index(drop=True)
+    df["name_lf"] = df["Name"].apply(
+        lambda n: f"{n.split()[-1]}, {' '.join(n.split()[:-1])}"
+    )
+    return df
 
 
 def normalize_name(last_first: str) -> str:
@@ -591,15 +596,21 @@ if load_btn or "df_raw" not in st.session_state:
         try:
             df_raw = load_bat_data(year, player_type)
             df_raw["name_normal"] = df_raw["name"].apply(normalize_name)
-            team_lookup = load_team_lookup(year)
-            df_raw["team"] = df_raw["name_normal"].map(team_lookup).fillna("—")
+            st.session_state.pop("stats_error", None)
+            try:
+                team_lookup = load_team_lookup(year)
+                df_pitch_loaded = load_pitching_data(year)
+            except Exception as e:  # shown above the tabs, never hidden as an empty table
+                team_lookup, df_pitch_loaded = {}, pd.DataFrame()
+                st.session_state["stats_error"] = f"MLB Stats API: {e}"
+            df_raw["team"] = df_raw["id"].map(team_lookup).fillna("—")
             st.session_state["df_raw"] = df_raw
-            st.session_state["df_pitch"] = load_pitching_data(year)
+            st.session_state["df_pitch"] = df_pitch_loaded
             st.session_state["year"] = year
             # Always store batter data for WBC/Team tabs (independent of player_type)
             df_batter = load_bat_data(year, "batter")  # cache hit if player_type=="batter"
             df_batter["name_normal"] = df_batter["name"].apply(normalize_name)
-            df_batter["team"] = df_batter["name_normal"].map(team_lookup).fillna("—")
+            df_batter["team"] = df_batter["id"].map(team_lookup).fillna("—")
             st.session_state["df_batter"] = df_batter
             st.sidebar.success(f"✅ " + t["loaded"].format(n=len(df_raw)))
         except Exception as e:
@@ -672,6 +683,9 @@ if df is None:
 # ── App Guide ────────────────────────────────────────────────────────────────
 with st.expander(t["guide_title"], expanded=False):
     st.markdown(t["guide_content"])
+
+if st.session_state.get("stats_error"):
+    st.warning(f"{t['no_team_data']} {st.session_state['stats_error']}")
 
 # ── Tabs ─────────────────────────────────────────────────────────────────────
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -1231,335 +1245,338 @@ with tab4:
         def build_team_roster(year: int) -> pd.DataFrame:
             bt = load_bat_data(year, "batter")
             bt["name_normal"] = bt["name"].apply(normalize_name)
-            try:
-                bs = batting_stats(year, qual=10)[["Name", "Team", "wRC+"]]
-                merged = bt.merge(bs, left_on="name_normal", right_on="Name", how="inner")
-                merged = merged[merged["Team"] != "- - -"]
-                return merged
-            except Exception:
-                return bt
+            bs = load_hitting_stats(year)
+            bs = bs[bs["PA"] >= 10][["id", "Name", "Team", "wRC+"]]
+            merged = bt.merge(bs, on="id", how="inner")
+            merged = merged[merged["Team"] != "—"]
+            return merged
 
-        roster_df = build_team_roster(year)
-        all_teams = sorted(roster_df["Team"].unique().tolist())
+        try:
+            roster_df = build_team_roster(year)
+        except Exception as e:
+            st.error(f"{t['no_team_data']} (MLB Stats API: {e})")
+            roster_df = None
+        if roster_df is not None:
+            all_teams = sorted(roster_df["Team"].unique().tolist())
 
-        view_mode = st.radio(
-            t["view_mode"],
-            [t["compare_mode"], t["build_mode"]],
-            horizontal=True,
-        )
-
-        if view_mode == t["build_mode"]:
-            sel_team = st.selectbox(t["select_team"], all_teams)
-            team_players = roster_df[roster_df["Team"] == sel_team].sort_values(
-                "wRC+", ascending=False
+            view_mode = st.radio(
+                t["view_mode"],
+                [t["compare_mode"], t["build_mode"]],
+                horizontal=True,
             )
-            player_opts = team_players["name"].tolist()
 
-            if not player_opts:
-                st.warning(t["no_bat_data"])
+            if view_mode == t["build_mode"]:
+                sel_team = st.selectbox(t["select_team"], all_teams)
+                team_players = roster_df[roster_df["Team"] == sel_team].sort_values(
+                    "wRC+", ascending=False
+                )
+                player_opts = team_players["name"].tolist()
+
+                if not player_opts:
+                    st.warning(t["no_bat_data"])
+                else:
+                    st.markdown(f"**{t['lineup_header'].format(team=sel_team, n=len(player_opts))}**")
+                    st.caption(t["pos_caption"])
+
+                    lineup_selections = {}
+                    cols = st.columns(3)
+                    hardcoded_lineup = MLB_LINEUPS_2025.get(sel_team, {})
+                    for i, pos in enumerate(POSITIONS):
+                        hardcoded_name = hardcoded_lineup.get(pos)
+                        if hardcoded_name and hardcoded_name in player_opts:
+                            default_player = hardcoded_name
+                        else:
+                            default_idx = POS_ORDER.index(pos) if pos in POS_ORDER else i
+                            default_player = (
+                                player_opts[default_idx]
+                                if default_idx < len(player_opts)
+                                else player_opts[0]
+                            )
+                        with cols[i % 3]:
+                            lineup_selections[pos] = st.selectbox(
+                                f"**{pos}**",
+                                options=player_opts,
+                                index=player_opts.index(default_player),
+                                key=f"lineup_{pos}",
+                            )
+
+                    lineup_names = list(lineup_selections.values())
+                    lineup_data = team_players[team_players["name"].isin(lineup_names)]
+                    lineup_data = lineup_data.drop_duplicates("name")
+
+                    st.markdown("---")
+                    metrics_show = ["avg_bat_speed", "attack_angle",
+                                    "ideal_attack_angle_rate", "swing_tilt"]
+                    labels_show = ["Bat Speed", "Attack Angle", "Ideal AA%", "Swing Tilt"]
+
+                    c1, c2, c3, c4 = st.columns(4)
+                    for col, m, label in zip([c1, c2, c3, c4], metrics_show, labels_show):
+                        lineup_val = lineup_data[m].mean() if m in lineup_data else 0
+                        league_val = roster_df[m].mean() if m in roster_df else 0
+                        delta = lineup_val - league_val
+                        col.metric(label, f"{lineup_val:.2f}",
+                                   t["vs_league"].format(delta=delta))
+
+                    fig, axes = plt.subplots(1, 4, figsize=(12, 5))
+                    for ax_i, (m, label) in enumerate(zip(metrics_show, labels_show)):
+                        ax = axes[ax_i]
+                        sorted_ld = lineup_data.sort_values(m, ascending=True)
+                        avg_val = roster_df[m].mean()
+                        colors = [RED if v >= avg_val else BLUE for v in sorted_ld[m]]
+                        bars = ax.barh(sorted_ld["name"], sorted_ld[m], color=colors)
+                        ax.bar_label(bars, fmt="%.1f", padding=3, fontsize=8)
+                        ax.axvline(avg_val, color=AVG_COLOR, linestyle="--",
+                                   linewidth=2.0, label=f"{t['league_avg']} {avg_val:.1f}")
+                        ax.set_title(label, fontsize=10, fontweight="bold")
+                        ax.legend(fontsize=7)
+                        ax.grid(axis="x", alpha=0.3)
+                        vals = sorted_ld[m].values
+                        pad = (vals.max() - vals.min()) * 0.15 + 0.5
+                        ax.set_xlim(left=vals.min() - pad * 0.3, right=vals.max() + pad)
+                    fig.suptitle(t["graph_lineup_title"].format(team=sel_team), fontsize=12,
+                                 fontweight="bold")
+                    fig.tight_layout()
+                    st.pyplot(fig, use_container_width=True)
+                    plt.close(fig)
+                    st.caption(t["color_vs_lineup"])
+
             else:
-                st.markdown(f"**{t['lineup_header'].format(team=sel_team, n=len(player_opts))}**")
-                st.caption(t["pos_caption"])
+                st.caption(t["compare_caption"])
+                metric_cmp = st.selectbox(
+                    t["cmp_metric"],
+                    ["avg_bat_speed", "attack_angle", "ideal_attack_angle_rate", "swing_tilt"],
+                    format_func=lambda x: {
+                        "avg_bat_speed": "Avg Bat Speed (mph)",
+                        "attack_angle": "Attack Angle (°)",
+                        "ideal_attack_angle_rate": "Ideal AA%",
+                        "swing_tilt": "Swing Tilt (°)",
+                    }.get(x, x),
+                    key="team_cmp_metric",
+                )
 
-                lineup_selections = {}
-                cols = st.columns(3)
-                hardcoded_lineup = MLB_LINEUPS_2025.get(sel_team, {})
-                for i, pos in enumerate(POSITIONS):
-                    hardcoded_name = hardcoded_lineup.get(pos)
-                    if hardcoded_name and hardcoded_name in player_opts:
-                        default_player = hardcoded_name
-                    else:
-                        default_idx = POS_ORDER.index(pos) if pos in POS_ORDER else i
-                        default_player = (
-                            player_opts[default_idx]
-                            if default_idx < len(player_opts)
-                            else player_opts[0]
-                        )
-                    with cols[i % 3]:
-                        lineup_selections[pos] = st.selectbox(
-                            f"**{pos}**",
-                            options=player_opts,
-                            index=player_opts.index(default_player),
-                            key=f"lineup_{pos}",
-                        )
+                team_scores = []
+                for team in all_teams:
+                    tp = roster_df[roster_df["Team"] == team].sort_values(
+                        "wRC+", ascending=False
+                    ).head(9)
+                    if len(tp) == 0:
+                        continue
+                    pit_team = df_pitch[df_pitch["Team"] == team] if not df_pitch.empty else pd.DataFrame()
+                    p_score = compute_pitching_score(pit_team, df_pitch) if not pit_team.empty else None
+                    b_score = compute_batting_score(tp, roster_df)
+                    team_scores.append({
+                        "team": team,
+                        "value": tp[metric_cmp].mean(),
+                        "n": len(tp),
+                        "bat_score": b_score,
+                        "pit_score": p_score,
+                        "overall_score": np.mean([s for s in [b_score, p_score] if s is not None]),
+                        "avg_bat_speed": tp["avg_bat_speed"].mean() if "avg_bat_speed" in tp.columns else None,
+                        "attack_angle": tp["attack_angle"].mean() if "attack_angle" in tp.columns else None,
+                        "ideal_aa": tp["ideal_attack_angle_rate"].mean() if "ideal_attack_angle_rate" in tp.columns else None,
+                        "swing_tilt": tp["swing_tilt"].mean() if "swing_tilt" in tp.columns else None,
+                        "n_pitchers": len(pit_team),
+                        "era": pit_team["ERA"].mean() if not pit_team.empty else None,
+                        "fip": pit_team["FIP"].mean() if not pit_team.empty else None,
+                        "k9": pit_team["K/9"].mean() if not pit_team.empty else None,
+                        "bb9": pit_team["BB/9"].mean() if not pit_team.empty else None,
+                    })
 
-                lineup_names = list(lineup_selections.values())
-                lineup_data = team_players[team_players["name"].isin(lineup_names)]
-                lineup_data = lineup_data.drop_duplicates("name")
+                df_team_scores = pd.DataFrame(team_scores).sort_values("value", ascending=True)
+                league_avg = roster_df[metric_cmp].mean()
 
-                st.markdown("---")
-                metrics_show = ["avg_bat_speed", "attack_angle",
-                                "ideal_attack_angle_rate", "swing_tilt"]
-                labels_show = ["Bat Speed", "Attack Angle", "Ideal AA%", "Swing Tilt"]
-
-                c1, c2, c3, c4 = st.columns(4)
-                for col, m, label in zip([c1, c2, c3, c4], metrics_show, labels_show):
-                    lineup_val = lineup_data[m].mean() if m in lineup_data else 0
-                    league_val = roster_df[m].mean() if m in roster_df else 0
-                    delta = lineup_val - league_val
-                    col.metric(label, f"{lineup_val:.2f}",
-                               t["vs_league"].format(delta=delta))
-
-                fig, axes = plt.subplots(1, 4, figsize=(12, 5))
-                for ax_i, (m, label) in enumerate(zip(metrics_show, labels_show)):
-                    ax = axes[ax_i]
-                    sorted_ld = lineup_data.sort_values(m, ascending=True)
-                    avg_val = roster_df[m].mean()
-                    colors = [RED if v >= avg_val else BLUE for v in sorted_ld[m]]
-                    bars = ax.barh(sorted_ld["name"], sorted_ld[m], color=colors)
-                    ax.bar_label(bars, fmt="%.1f", padding=3, fontsize=8)
-                    ax.axvline(avg_val, color=AVG_COLOR, linestyle="--",
-                               linewidth=2.0, label=f"{t['league_avg']} {avg_val:.1f}")
-                    ax.set_title(label, fontsize=10, fontweight="bold")
-                    ax.legend(fontsize=7)
-                    ax.grid(axis="x", alpha=0.3)
-                    vals = sorted_ld[m].values
-                    pad = (vals.max() - vals.min()) * 0.15 + 0.5
-                    ax.set_xlim(left=vals.min() - pad * 0.3, right=vals.max() + pad)
-                fig.suptitle(t["graph_lineup_title"].format(team=sel_team), fontsize=12,
-                             fontweight="bold")
+                fig, ax = plt.subplots(figsize=(9, len(df_team_scores) * 0.42 + 1.5))
+                colors = [RED if v >= league_avg else BLUE for v in df_team_scores["value"]]
+                bars = ax.barh(df_team_scores["team"], df_team_scores["value"], color=colors)
+                ax.bar_label(bars, fmt="%.2f", padding=3, fontsize=8)
+                ax.axvline(league_avg, color=AVG_COLOR, linestyle="--", linewidth=2.0,
+                           label=f"{t['league_avg']}: {league_avg:.2f}")
+                ax.set_xlabel({
+                    "avg_bat_speed": t["graph_avg_bat_speed"],
+                    "attack_angle": t["graph_attack_angle"],
+                    "ideal_attack_angle_rate": t["graph_ideal_aa"],
+                    "swing_tilt": t["graph_swing_tilt"],
+                }.get(metric_cmp, metric_cmp))
+                ax.set_title(t["graph_all_teams_metric"].format(
+                    metric=metric_cmp.replace("_", " ").title(), year=year),
+                             fontsize=13, fontweight="bold")
+                ax.legend(fontsize=9)
+                ax.grid(axis="x", alpha=0.3)
+                vals = df_team_scores["value"].values
+                pad = (vals.max() - vals.min()) * 0.15 + 0.5
+                ax.set_xlim(left=vals.min() - pad * 0.3, right=vals.max() + pad)
                 fig.tight_layout()
                 st.pyplot(fig, use_container_width=True)
                 plt.close(fig)
-                st.caption(t["color_vs_lineup"])
+                st.caption(t["color_vs_avg"])
 
-        else:
-            st.caption(t["compare_caption"])
-            metric_cmp = st.selectbox(
-                t["cmp_metric"],
-                ["avg_bat_speed", "attack_angle", "ideal_attack_angle_rate", "swing_tilt"],
-                format_func=lambda x: {
-                    "avg_bat_speed": "Avg Bat Speed (mph)",
-                    "attack_angle": "Attack Angle (°)",
-                    "ideal_attack_angle_rate": "Ideal AA%",
-                    "swing_tilt": "Swing Tilt (°)",
-                }.get(x, x),
-                key="team_cmp_metric",
-            )
+                df_team_scores_sorted = pd.DataFrame(team_scores).sort_values(
+                    "bat_score", ascending=True
+                )
+                fig2, ax2 = plt.subplots(figsize=(9, len(df_team_scores_sorted) * 0.42 + 1.5))
+                colors2 = [RED if i >= len(df_team_scores_sorted) - 5 else BLUE
+                           for i in range(len(df_team_scores_sorted))]
+                ax2.barh(df_team_scores_sorted["team"], df_team_scores_sorted["bat_score"],
+                         color=colors2)
+                ax2.set_xlabel(t["graph_composite_score"])
+                ax2.set_title(t["graph_all_teams_strength"].format(year=year),
+                              fontsize=13, fontweight="bold")
+                fig2.tight_layout()
+                st.pyplot(fig2, use_container_width=True)
+                plt.close(fig2)
+                st.caption(t["color_top5"] + "  ·  " + t["cap_composite"])
 
-            team_scores = []
-            for team in all_teams:
-                tp = roster_df[roster_df["Team"] == team].sort_values(
-                    "wRC+", ascending=False
-                ).head(9)
-                if len(tp) == 0:
-                    continue
-                pit_team = df_pitch[df_pitch["Team"] == team] if not df_pitch.empty else pd.DataFrame()
-                p_score = compute_pitching_score(pit_team, df_pitch) if not pit_team.empty else None
-                b_score = compute_batting_score(tp, roster_df)
-                team_scores.append({
-                    "team": team,
-                    "value": tp[metric_cmp].mean(),
-                    "n": len(tp),
-                    "bat_score": b_score,
-                    "pit_score": p_score,
-                    "overall_score": np.mean([s for s in [b_score, p_score] if s is not None]),
-                    "avg_bat_speed": tp["avg_bat_speed"].mean() if "avg_bat_speed" in tp.columns else None,
-                    "attack_angle": tp["attack_angle"].mean() if "attack_angle" in tp.columns else None,
-                    "ideal_aa": tp["ideal_attack_angle_rate"].mean() if "ideal_attack_angle_rate" in tp.columns else None,
-                    "swing_tilt": tp["swing_tilt"].mean() if "swing_tilt" in tp.columns else None,
-                    "n_pitchers": len(pit_team),
-                    "era": pit_team["ERA"].mean() if not pit_team.empty else None,
-                    "fip": pit_team["FIP"].mean() if not pit_team.empty else None,
-                    "k9": pit_team["K/9"].mean() if not pit_team.empty else None,
-                    "bb9": pit_team["BB/9"].mean() if not pit_team.empty else None,
-                })
+                # Overall score (batting + pitching)
+                df_overall = pd.DataFrame(team_scores).dropna(subset=["pit_score"]).sort_values(
+                    "overall_score", ascending=True
+                )
+                if not df_overall.empty:
+                    fig3, ax3 = plt.subplots(figsize=(9, len(df_overall) * 0.42 + 1.5))
+                    colors3 = [RED if i >= len(df_overall) - 5 else BLUE for i in range(len(df_overall))]
+                    bars3 = ax3.barh(df_overall["team"], df_overall["overall_score"], color=colors3)
+                    ax3.bar_label(bars3, fmt="%.1f", padding=3, fontsize=8)
+                    ax3.set_xlabel(t["graph_strength_score"])
+                    ax3.set_title(t["graph_team_overall"].format(year=year), fontsize=13, fontweight="bold")
+                    ax3.grid(axis="x", alpha=0.3)
+                    fig3.tight_layout()
+                    st.pyplot(fig3, use_container_width=True)
+                    plt.close(fig3)
+                    st.caption(t["color_top5"] + "  ·  " + t["cap_wbc_overall"])
 
-            df_team_scores = pd.DataFrame(team_scores).sort_values("value", ascending=True)
-            league_avg = roster_df[metric_cmp].mean()
+                    fig4, ax4 = plt.subplots(figsize=(9, 6))
+                    ax4.scatter(df_overall["bat_score"], df_overall["pit_score"],
+                                s=120, color=BLUE, alpha=0.8)
+                    for _, row in df_overall.iterrows():
+                        ax4.annotate(row["team"], (row["bat_score"], row["pit_score"]),
+                                     fontsize=7, ha="left", va="bottom",
+                                     xytext=(4, 4), textcoords="offset points")
+                    ax4.axvline(df_overall["bat_score"].mean(), color="gray", linestyle="--", linewidth=1, alpha=0.5)
+                    ax4.axhline(df_overall["pit_score"].mean(), color="gray", linestyle="--", linewidth=1, alpha=0.5)
+                    ax4.set_xlabel(t["graph_batting_score"])
+                    ax4.set_ylabel(t["graph_pitching_score"])
+                    ax4.set_title(t["graph_team_bp_scatter"], fontsize=12, fontweight="bold")
+                    fig4.tight_layout()
+                    st.pyplot(fig4, use_container_width=True)
+                    plt.close(fig4)
+                    st.caption(t["cap_wbc_scatter"])
 
-            fig, ax = plt.subplots(figsize=(9, len(df_team_scores) * 0.42 + 1.5))
-            colors = [RED if v >= league_avg else BLUE for v in df_team_scores["value"]]
-            bars = ax.barh(df_team_scores["team"], df_team_scores["value"], color=colors)
-            ax.bar_label(bars, fmt="%.2f", padding=3, fontsize=8)
-            ax.axvline(league_avg, color=AVG_COLOR, linestyle="--", linewidth=2.0,
-                       label=f"{t['league_avg']}: {league_avg:.2f}")
-            ax.set_xlabel({
-                "avg_bat_speed": t["graph_avg_bat_speed"],
-                "attack_angle": t["graph_attack_angle"],
-                "ideal_attack_angle_rate": t["graph_ideal_aa"],
-                "swing_tilt": t["graph_swing_tilt"],
-            }.get(metric_cmp, metric_cmp))
-            ax.set_title(t["graph_all_teams_metric"].format(
-                metric=metric_cmp.replace("_", " ").title(), year=year),
-                         fontsize=13, fontweight="bold")
-            ax.legend(fontsize=9)
-            ax.grid(axis="x", alpha=0.3)
-            vals = df_team_scores["value"].values
-            pad = (vals.max() - vals.min()) * 0.15 + 0.5
-            ax.set_xlim(left=vals.min() - pad * 0.3, right=vals.max() + pad)
-            fig.tight_layout()
-            st.pyplot(fig, use_container_width=True)
-            plt.close(fig)
-            st.caption(t["color_vs_avg"])
+                # Radar charts with team filter
+                st.markdown("---")
+                all_team_list = [r["team"] for r in team_scores]
+                default_teams = all_team_list[:min(6, len(all_team_list))]
+                sel_radar_teams = st.multiselect(
+                    t["filter_radar_teams"],
+                    options=all_team_list,
+                    default=default_teams,
+                    max_selections=8,
+                    key="team_radar_sel",
+                    format_func=team_label,
+                )
+                if len(sel_radar_teams) >= 2:
+                    tr1, tr2 = st.columns(2)
+                    bat_r_metrics = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle", "swing_tilt"]
+                    bat_r_labels  = ["Bat Speed", "Ideal AA%", "Attack Angle", "Swing Tilt"]
+                    pit_r_metrics_t = ["ERA", "FIP", "K/9", "BB/9"]
+                    pit_r_invert_t  = [True, True, False, True]
 
-            df_team_scores_sorted = pd.DataFrame(team_scores).sort_values(
-                "bat_score", ascending=True
-            )
-            fig2, ax2 = plt.subplots(figsize=(9, len(df_team_scores_sorted) * 0.42 + 1.5))
-            colors2 = [RED if i >= len(df_team_scores_sorted) - 5 else BLUE
-                       for i in range(len(df_team_scores_sorted))]
-            ax2.barh(df_team_scores_sorted["team"], df_team_scores_sorted["bat_score"],
-                     color=colors2)
-            ax2.set_xlabel(t["graph_composite_score"])
-            ax2.set_title(t["graph_all_teams_strength"].format(year=year),
-                          fontsize=13, fontweight="bold")
-            fig2.tight_layout()
-            st.pyplot(fig2, use_container_width=True)
-            plt.close(fig2)
-            st.caption(t["color_top5"] + "  ·  " + t["cap_composite"])
-
-            # Overall score (batting + pitching)
-            df_overall = pd.DataFrame(team_scores).dropna(subset=["pit_score"]).sort_values(
-                "overall_score", ascending=True
-            )
-            if not df_overall.empty:
-                fig3, ax3 = plt.subplots(figsize=(9, len(df_overall) * 0.42 + 1.5))
-                colors3 = [RED if i >= len(df_overall) - 5 else BLUE for i in range(len(df_overall))]
-                bars3 = ax3.barh(df_overall["team"], df_overall["overall_score"], color=colors3)
-                ax3.bar_label(bars3, fmt="%.1f", padding=3, fontsize=8)
-                ax3.set_xlabel(t["graph_strength_score"])
-                ax3.set_title(t["graph_team_overall"].format(year=year), fontsize=13, fontweight="bold")
-                ax3.grid(axis="x", alpha=0.3)
-                fig3.tight_layout()
-                st.pyplot(fig3, use_container_width=True)
-                plt.close(fig3)
-                st.caption(t["color_top5"] + "  ·  " + t["cap_wbc_overall"])
-
-                fig4, ax4 = plt.subplots(figsize=(9, 6))
-                ax4.scatter(df_overall["bat_score"], df_overall["pit_score"],
-                            s=120, color=BLUE, alpha=0.8)
-                for _, row in df_overall.iterrows():
-                    ax4.annotate(row["team"], (row["bat_score"], row["pit_score"]),
-                                 fontsize=7, ha="left", va="bottom",
-                                 xytext=(4, 4), textcoords="offset points")
-                ax4.axvline(df_overall["bat_score"].mean(), color="gray", linestyle="--", linewidth=1, alpha=0.5)
-                ax4.axhline(df_overall["pit_score"].mean(), color="gray", linestyle="--", linewidth=1, alpha=0.5)
-                ax4.set_xlabel(t["graph_batting_score"])
-                ax4.set_ylabel(t["graph_pitching_score"])
-                ax4.set_title(t["graph_team_bp_scatter"], fontsize=12, fontweight="bold")
-                fig4.tight_layout()
-                st.pyplot(fig4, use_container_width=True)
-                plt.close(fig4)
-                st.caption(t["cap_wbc_scatter"])
-
-            # Radar charts with team filter
-            st.markdown("---")
-            all_team_list = [r["team"] for r in team_scores]
-            default_teams = all_team_list[:min(6, len(all_team_list))]
-            sel_radar_teams = st.multiselect(
-                t["filter_radar_teams"],
-                options=all_team_list,
-                default=default_teams,
-                max_selections=8,
-                key="team_radar_sel",
-                format_func=team_label,
-            )
-            if len(sel_radar_teams) >= 2:
-                tr1, tr2 = st.columns(2)
-                bat_r_metrics = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle", "swing_tilt"]
-                bat_r_labels  = ["Bat Speed", "Ideal AA%", "Attack Angle", "Swing Tilt"]
-                pit_r_metrics_t = ["ERA", "FIP", "K/9", "BB/9"]
-                pit_r_invert_t  = [True, True, False, True]
-
-                # Batting radar
-                N = len(bat_r_metrics)
-                angles = np.linspace(0, 2 * np.pi, N, endpoint=False).tolist() + [0]
-                norm_b = {m: (roster_df[m].max() - roster_df[m].min()) or 1
-                          for m in bat_r_metrics if m in roster_df.columns}
-                fig_tr, ax_tr = plt.subplots(figsize=(5, 5), subplot_kw=dict(polar=True))
-                for i, team in enumerate(sel_radar_teams):
-                    row = next((r for r in team_scores if r["team"] == team), None)
-                    if row is None:
-                        continue
-                    vals = []
-                    for m in bat_r_metrics:
-                        v = row.get(m.replace("ideal_attack_angle_rate", "ideal_aa")
-                                      .replace("avg_bat_speed", "avg_bat_speed")
-                                      .replace("attack_angle", "attack_angle")
-                                      .replace("swing_tilt", "swing_tilt"))
-                        mn = roster_df[m].min() if m in roster_df.columns else 0
-                        rng = norm_b.get(m, 1)
-                        vals.append(((v or 0) - mn) / rng if v is not None else 0)
-                    vals += vals[:1]
-                    ax_tr.plot(angles, vals, color=PALETTE[i], linewidth=2, label=team_label(team))
-                    ax_tr.fill(angles, vals, color=PALETTE[i], alpha=0.07)
-                ax_tr.set_xticks(angles[:-1])
-                ax_tr.set_xticklabels(bat_r_labels, fontsize=9)
-                ax_tr.set_yticklabels([])
-                ax_tr.set_title(t["radar_bat_title"], fontsize=12, fontweight="bold", pad=20)
-                ax_tr.legend(loc="upper right", bbox_to_anchor=(1.5, 1.15), fontsize=7)
-                fig_tr.tight_layout()
-                tr1.pyplot(fig_tr)
-                plt.close(fig_tr)
-
-                # Pitching radar
-                if not df_pitch.empty:
-                    norm_p = {}
-                    for m in pit_r_metrics_t:
-                        mn, mx = df_pitch[m].min(), df_pitch[m].max()
-                        norm_p[m] = (mn, mx, (mx - mn) or 1)
-                    fig_tp, ax_tp = plt.subplots(figsize=(5, 5), subplot_kw=dict(polar=True))
-                    drawn = 0
+                    # Batting radar
+                    N = len(bat_r_metrics)
+                    angles = np.linspace(0, 2 * np.pi, N, endpoint=False).tolist() + [0]
+                    norm_b = {m: (roster_df[m].max() - roster_df[m].min()) or 1
+                              for m in bat_r_metrics if m in roster_df.columns}
+                    fig_tr, ax_tr = plt.subplots(figsize=(5, 5), subplot_kw=dict(polar=True))
                     for i, team in enumerate(sel_radar_teams):
                         row = next((r for r in team_scores if r["team"] == team), None)
-                        if row is None or row.get("pit_score") is None:
+                        if row is None:
                             continue
                         vals = []
-                        for m, inv in zip(pit_r_metrics_t, pit_r_invert_t):
-                            key = {"ERA": "era", "FIP": "fip", "K/9": "k9", "BB/9": "bb9"}[m]
-                            v = row.get(key) or norm_p[m][0]
-                            mn, mx, rng = norm_p[m]
-                            nv = (v - mn) / rng
-                            vals.append(1 - nv if inv else nv)
+                        for m in bat_r_metrics:
+                            v = row.get(m.replace("ideal_attack_angle_rate", "ideal_aa")
+                                          .replace("avg_bat_speed", "avg_bat_speed")
+                                          .replace("attack_angle", "attack_angle")
+                                          .replace("swing_tilt", "swing_tilt"))
+                            mn = roster_df[m].min() if m in roster_df.columns else 0
+                            rng = norm_b.get(m, 1)
+                            vals.append(((v or 0) - mn) / rng if v is not None else 0)
                         vals += vals[:1]
-                        ax_tp.plot(angles, vals, color=PALETTE[i], linewidth=2, label=team_label(team))
-                        ax_tp.fill(angles, vals, color=PALETTE[i], alpha=0.07)
-                        drawn += 1
-                    if drawn >= 2:
-                        ax_tp.set_xticks(angles[:-1])
-                        ax_tp.set_xticklabels(pit_r_metrics_t, fontsize=10)
-                        ax_tp.set_yticklabels([])
-                        ax_tp.set_title(t["radar_pit_title"], fontsize=12, fontweight="bold", pad=20)
-                        ax_tp.legend(loc="upper right", bbox_to_anchor=(1.5, 1.15), fontsize=7)
-                        fig_tp.tight_layout()
-                        tr2.pyplot(fig_tp)
-                    plt.close(fig_tp)
+                        ax_tr.plot(angles, vals, color=PALETTE[i], linewidth=2, label=team_label(team))
+                        ax_tr.fill(angles, vals, color=PALETTE[i], alpha=0.07)
+                    ax_tr.set_xticks(angles[:-1])
+                    ax_tr.set_xticklabels(bat_r_labels, fontsize=9)
+                    ax_tr.set_yticklabels([])
+                    ax_tr.set_title(t["radar_bat_title"], fontsize=12, fontweight="bold", pad=20)
+                    ax_tr.legend(loc="upper right", bbox_to_anchor=(1.5, 1.15), fontsize=7)
+                    fig_tr.tight_layout()
+                    tr1.pyplot(fig_tr)
+                    plt.close(fig_tr)
 
-            # Batting details table
-            with st.expander(t["team_bat_table"]):
-                bat_cols = {
-                    t["col_batters"]: "n",
-                    t["col_bat_speed"]: "avg_bat_speed",
-                    t["graph_attack_angle"]: "attack_angle",
-                    t["graph_ideal_aa"]: "ideal_aa",
-                    t["graph_swing_tilt"]: "swing_tilt",
-                    t["col_bat_score"]: "bat_score",
-                }
-                df_bt = pd.DataFrame(team_scores).set_index("team")[list(bat_cols.values())].copy()
-                df_bt.index.name = t["col_country"] if lang == "en" else "チーム"
-                df_bt.columns = list(bat_cols.keys())
-                df_bt = df_bt.sort_values(t["col_bat_score"], ascending=False)
-                st.dataframe(df_bt.style.format("{:.2f}", subset=[
-                    c for c in df_bt.columns if c != t["col_batters"]
-                ]), use_container_width=True)
+                    # Pitching radar
+                    if not df_pitch.empty:
+                        norm_p = {}
+                        for m in pit_r_metrics_t:
+                            mn, mx = df_pitch[m].min(), df_pitch[m].max()
+                            norm_p[m] = (mn, mx, (mx - mn) or 1)
+                        fig_tp, ax_tp = plt.subplots(figsize=(5, 5), subplot_kw=dict(polar=True))
+                        drawn = 0
+                        for i, team in enumerate(sel_radar_teams):
+                            row = next((r for r in team_scores if r["team"] == team), None)
+                            if row is None or row.get("pit_score") is None:
+                                continue
+                            vals = []
+                            for m, inv in zip(pit_r_metrics_t, pit_r_invert_t):
+                                key = {"ERA": "era", "FIP": "fip", "K/9": "k9", "BB/9": "bb9"}[m]
+                                v = row.get(key) or norm_p[m][0]
+                                mn, mx, rng = norm_p[m]
+                                nv = (v - mn) / rng
+                                vals.append(1 - nv if inv else nv)
+                            vals += vals[:1]
+                            ax_tp.plot(angles, vals, color=PALETTE[i], linewidth=2, label=team_label(team))
+                            ax_tp.fill(angles, vals, color=PALETTE[i], alpha=0.07)
+                            drawn += 1
+                        if drawn >= 2:
+                            ax_tp.set_xticks(angles[:-1])
+                            ax_tp.set_xticklabels(pit_r_metrics_t, fontsize=10)
+                            ax_tp.set_yticklabels([])
+                            ax_tp.set_title(t["radar_pit_title"], fontsize=12, fontweight="bold", pad=20)
+                            ax_tp.legend(loc="upper right", bbox_to_anchor=(1.5, 1.15), fontsize=7)
+                            fig_tp.tight_layout()
+                            tr2.pyplot(fig_tp)
+                        plt.close(fig_tp)
 
-            # Pitching details table
-            with st.expander(t["team_pitch_table"]):
-                df_pt = pd.DataFrame(team_scores).dropna(subset=["pit_score"]).set_index("team")[[
-                    "n_pitchers", "era", "fip", "k9", "bb9", "pit_score"
-                ]].copy()
-                df_pt.index.name = t["col_country"] if lang == "en" else "チーム"
-                df_pt.columns = [
-                    t["col_pitchers"], t["col_era"], t["col_fip"],
-                    t["col_k9"], t["col_bb9"], t["col_pit_score"],
-                ]
-                df_pt = df_pt.sort_values(t["col_pit_score"], ascending=False)
-                st.dataframe(df_pt.style.format({
-                    t["col_era"]: "{:.2f}", t["col_fip"]: "{:.2f}",
-                    t["col_k9"]: "{:.2f}", t["col_bb9"]: "{:.2f}",
-                    t["col_pit_score"]: "{:.1f}",
-                }), use_container_width=True)
+                # Batting details table
+                with st.expander(t["team_bat_table"]):
+                    bat_cols = {
+                        t["col_batters"]: "n",
+                        t["col_bat_speed"]: "avg_bat_speed",
+                        t["graph_attack_angle"]: "attack_angle",
+                        t["graph_ideal_aa"]: "ideal_aa",
+                        t["graph_swing_tilt"]: "swing_tilt",
+                        t["col_bat_score"]: "bat_score",
+                    }
+                    df_bt = pd.DataFrame(team_scores).set_index("team")[list(bat_cols.values())].copy()
+                    df_bt.index.name = t["col_country"] if lang == "en" else "チーム"
+                    df_bt.columns = list(bat_cols.keys())
+                    df_bt = df_bt.sort_values(t["col_bat_score"], ascending=False)
+                    st.dataframe(df_bt.style.format("{:.2f}", subset=[
+                        c for c in df_bt.columns if c != t["col_batters"]
+                    ]), use_container_width=True)
+
+                # Pitching details table
+                with st.expander(t["team_pitch_table"]):
+                    df_pt = pd.DataFrame(team_scores).dropna(subset=["pit_score"]).set_index("team")[[
+                        "n_pitchers", "era", "fip", "k9", "bb9", "pit_score"
+                    ]].copy()
+                    df_pt.index.name = t["col_country"] if lang == "en" else "チーム"
+                    df_pt.columns = [
+                        t["col_pitchers"], t["col_era"], t["col_fip"],
+                        t["col_k9"], t["col_bb9"], t["col_pit_score"],
+                    ]
+                    df_pt = df_pt.sort_values(t["col_pit_score"], ascending=False)
+                    st.dataframe(df_pt.style.format({
+                        t["col_era"]: "{:.2f}", t["col_fip"]: "{:.2f}",
+                        t["col_k9"]: "{:.2f}", t["col_bb9"]: "{:.2f}",
+                        t["col_pit_score"]: "{:.1f}",
+                    }), use_container_width=True)
 
 
 # ── Tab 5: Monthly Trend ─────────────────────────────────────────────────────
