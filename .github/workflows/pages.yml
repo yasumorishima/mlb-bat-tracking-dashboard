@@ -1,0 +1,62 @@
+name: Pages
+
+# The static site (GitHub Pages): site/ (HTML/JS, Plotly) + data built by site_build/build.py
+# from Baseball Savant (savant-extras) and the MLB Stats API with the app's own functions
+# (bat_core.py). Rebuilt on every change to the site or the code it imports, and weekly so a
+# new season's data appears by itself. A fetch error or a short table fails the build, and
+# nothing is deployed (the previous site stays up).
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "site/**"
+      - "site_build/**"
+      - "bat_core.py"
+      - "mlb_stats.py"
+      - "wbc_rosters.py"
+      - "mlb_lineups_2025.py"
+      - "requirements.txt"
+      - ".github/workflows/pages.yml"
+  schedule:
+    - cron: "41 6 * * 1"   # Mondays 06:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt pytest
+      - name: Tests (site data = the app's tables)
+        run: python -m pytest -q tests
+      - name: Build data
+        run: python -m site_build.build --out _site/data
+      - name: Assemble the site
+        run: |
+          cp -r site/. _site/
+          touch _site/.nojekyll
+          cat _site/data/build_report.json
+          du -sh _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: dep
+        uses: actions/deploy-pages@v4
