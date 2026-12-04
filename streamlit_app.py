@@ -527,7 +527,7 @@ with st.sidebar:
     st.caption("Powered by [savant-extras](https://github.com/yasumorishima/savant-extras)")
     st.divider()
 
-    year = st.selectbox(t["season"], [2025, 2024])
+    year = st.selectbox(t["season"], [2026, 2025, 2024])
     player_type = st.selectbox(t["player_type"], ["batter", "pitcher"])
     load_btn = st.button(t["load_btn"], type="primary", use_container_width=True)
     if st.button(t["reset_btn"], use_container_width=True):
@@ -1280,7 +1280,7 @@ with tab4:
 
                     lineup_selections = {}
                     cols = st.columns(3)
-                    hardcoded_lineup = MLB_LINEUPS_2025.get(sel_team, {})
+                    hardcoded_lineup = MLB_LINEUPS_2025.get(mlb_stats.LINEUP_KEY.get(sel_team, sel_team), {})
                     for i, pos in enumerate(POSITIONS):
                         hardcoded_name = hardcoded_lineup.get(pos)
                         if hardcoded_name and hardcoded_name in player_opts:

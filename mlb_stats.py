@@ -16,6 +16,9 @@ import requests
 BASE = "https://statsapi.mlb.com/api/v1"
 TIMEOUT = 30
 
+# Stats API abbreviation -> the FanGraphs abbreviation used as keys in mlb_lineups_2025.py.
+LINEUP_KEY = {"AZ": "ARI", "ATH": "OAK", "KC": "KCR", "SD": "SDP", "SF": "SFG", "TB": "TBR", "WSH": "WSN"}
+
 
 def _get(path: str, **params) -> dict:
     r = requests.get(f"{BASE}/{path}", params=params, timeout=TIMEOUT)
