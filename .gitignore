@@ -13,3 +13,6 @@ STREAMLIT_DEV_NOTE.md
 *_SESSION_NOTE.md
 *_DEV_NOTE.md
 NEXT_SESSION.md
+
+# static site build output (site_build/build.py)
+_site/

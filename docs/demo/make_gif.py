@@ -1,7 +1,7 @@
 """Assemble docs/images/app_demo.gif from frames written by docs/demo/capture.js.
 
 Usage: python docs/demo/make_gif.py <frame_dir>
-Frames are screenshots of the live app; nothing is drawn or typed in except the captions.
+Frames are screenshots of the static site (GitHub Pages); nothing is drawn or typed in except the captions.
 """
 import sys
 from pathlib import Path
@@ -9,15 +9,14 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 CAPTIONS = [
-    "① 左のメニューで言語（日本語）とシーズンを選ぶ",
-    "① シーズンは 2025 / 2024 から選べる",
-    "② 「データ読み込み」を押す",
-    "③ 上位20人の棒グラフが出る（点線＝リーグ平均）",
-    "④ 指標を切り替える（バットスピード・アタックアングルなど）",
-    "⑤ アタックアングル（バットの入る角度）の上位20人に変わった",
-    "⑤ 下へスクロールすると20位まで見られる",
+    "① ページを開くとすぐ、2026 年のバットスピード上位20人（点線＝リーグ平均）",
+    "② 上の欄でシーズンを 2025 に切り替える",
+    "③ 指標をアタックアングル（バットの入る角度）に切り替える",
+    "④ 選手比較：名前を入れて選ぶとレーダーと棒グラフで比べられる",
+    "⑤ WBC 国別戦力：国ごとの打撃・投球スコア",
+    "⑥ チームラインナップ：全30球団の上位9人を比べる",
 ]
-DUR = [1800, 1600, 1600, 2600, 1800, 2400, 3500]
+DUR = [2600, 1800, 2400, 2800, 2600, 3500]
 FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
 W = 820
 

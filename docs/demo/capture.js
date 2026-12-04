@@ -1,29 +1,35 @@
-// Captures demo frames of the live app (Playwright, Chromium). Usage: NODE_PATH=$(npm root -g) node docs/demo/capture.js  (writes f_1..7.png into the current directory)
-// Then: python docs/demo/make_gif.py <dir with f_*.png>
+// Captures demo frames of the static site (Playwright, Chromium).
+// Usage: NODE_PATH=$(npm root -g) node docs/demo/capture.js [url]   (writes f_1..6.png into the current directory)
+// Default url = the GitHub Pages site. Then: python docs/demo/make_gif.py <dir with f_*.png>
 const { chromium } = require('playwright');
+const URL = process.argv[2] || 'https://yasumorishima.github.io/mlb-bat-tracking-dashboard/';
 (async () => {
   const b = await chromium.launch();
-  const p = await b.newPage({viewport:{width:1280,height:800}, deviceScaleFactor:1});
-  const shot = async n => { await p.screenshot({path:`f_${n}.png`}); console.log('shot',n); };
-  await p.goto('https://yasumorishima-mlb-bat-tracking.streamlit.app/~/+/', {timeout:90000});
-  await p.waitForTimeout(20000);
-  await p.locator('[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] button').first().click();
-  await p.waitForTimeout(1500);
-  await p.getByText('🇯🇵 日本語').click(); await p.waitForTimeout(6000);
+  const p = await b.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, locale: 'ja-JP' });
+  const shot = async n => { await p.waitForTimeout(800); await p.screenshot({ path: `f_${n}.png` }); console.log('shot', n); };
+  await p.goto(URL, { waitUntil: 'load' });
+  await p.waitForSelector('.js-plotly-plot', { timeout: 60000 });
+  await p.click('.lang button[data-lang=ja]');
   await shot(1);
-  const sb = p.locator('[data-testid="stSidebar"]');
-  await sb.locator('[data-testid="stSelectbox"]').first().click(); await p.waitForTimeout(1000); await shot(2);
-  await p.locator('[role="option"]').filter({hasText:'2025'}).first().click(); await p.waitForTimeout(800);
-  await sb.locator('button[kind="primary"]').first().hover(); await shot(3);
-  await sb.locator('button[kind="primary"]').first().click();
-  for (let i=0;i<20;i++){ await p.waitForTimeout(3000); if (await p.locator('[data-testid="stStatusWidget"]').count()==0) break; }
-  await p.waitForTimeout(3000); await shot(4);
-  const main = p.locator('[data-testid="stMain"], section.main').first();
-  await main.locator('[data-testid="stSelectbox"]').first().click(); await p.waitForTimeout(1000);
-  const opts = await p.locator('[role="option"]').allInnerTexts(); console.log('opts',opts);
+  await p.locator('#controls select').nth(0).selectOption('2025');
+  await p.waitForSelector('.js-plotly-plot');
+  await shot(2);
+  await p.locator('#tab select').first().selectOption('attack_angle');
+  await shot(3);
+  await p.locator('#tabs button').nth(1).click();
+  const inp = p.locator('#tab .msbox input').first();
+  for (const q of ['Ohtani', 'Judge', 'Soto']) {
+    await inp.click(); await inp.fill(q); await p.waitForTimeout(200);
+    await p.locator('#tab .mslist .it').first().dispatchEvent('mousedown'); await p.waitForTimeout(300);
+  }
+  await inp.evaluate(e => e.blur());
+  await p.evaluate(() => window.scrollTo(0, 300));
+  await shot(4);
+  await p.locator('#tabs button').nth(2).click();
+  await p.evaluate(() => window.scrollTo(0, 260));
   await shot(5);
-  await p.locator('[role="option"]').nth(1).click();
-  await p.waitForTimeout(6000); await shot(6);
-  await p.mouse.move(700,500); await p.mouse.wheel(0,400); await p.waitForTimeout(2000); await shot(7);
+  await p.locator('#tabs button').nth(3).click();
+  await p.evaluate(() => window.scrollTo(0, 330));
+  await shot(6);
   await b.close();
 })();
