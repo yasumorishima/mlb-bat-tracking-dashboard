@@ -17,6 +17,7 @@ Streamlit dashboard (English/Japanese) for MLB bat-tracking metrics: leaderboard
 - 2026-12-03 (cloud, owner: 「各レポジトリ、非エンジニアでも分かるように…」): README got a plain-Japanese 「ひと目でわかる」 section (what bat tracking / bat speed / attack angle are, how to use the app, link) with `docs/images/app_demo.gif` (live app driven in Playwright from cloud by `docs/demo/capture.js`: 日本語 → season 2025 → データ読み込み → metric Bat Speed → Attack Angle; assembled with captions by `docs/demo/make_gif.py`) and a Mermaid data-flow block. App code unchanged. **Measured in the same session (live app, Playwright):** the leaderboard works (587 players, 2025), but after loading, the page shows `KeyError: 'Team'` from `streamlit_app.py` line 1243 (`roster_df["Team"]` in the Team Lineup Builder tab): `build_team_roster` falls back to the bat-tracking table without `Team` when `batting_stats` (FanGraphs via pybaseball) fails, so the script stops there and the Team Lineup Builder / Monthly Trend tabs do not render. Fixed later the same day (next line).
 - 2026-12-03 (cloud, owner: 「全部気づいたら直すべき」): FanGraphs (pybaseball `batting_stats` / `pitching_stats`) replaced by the MLB Stats API (`mlb_stats.py`: `stats=season` + `stats=sabermetrics`, `playerPool=ALL`, one row per player with the end-of-season team; team abbreviations from `/teams`). Joins are by MLBAM id (were by name). Same filters as before: lineup roster PA ≥ 10, pitcher views IP ≥ 20 (IP from outs). A Stats API failure is shown as a warning / error (no silent empty table) and only skips the Team Lineup Builder's contents (no `st.stop`). pybaseball removed from requirements. Cloud AppTest: old master reproduced `KeyError: 'Team'`; new code: no exception, 5 tabs rendered, 31 team options (30 + all), pitcher mode renders; with the Stats API URL broken: no exception, warning + error shown, all tabs rendered. `tests/test_mlb_stats.py` (offline, 3 mutations caught) + `.github/workflows/tests.yml`. Live app needs the owner's Reboot.
 - 2026-12-04 (cloud, after the owner's Reboot): live app in Playwright Chromium from cloud: data loads (587 players, 2025), no `KeyError` / Traceback / Stats API error on the page, 🏟️ MLB Team filter present, Team Lineup Builder draws the all-teams chart (NYY 73.96 … league avg 71.48), Monthly Trend renders its load button.
+- 2026-12-04 (cloud, owner: 「全部気づいたら直すべき」): (1) regression from the Stats API switch fixed: `mlb_lineups_2025.py` keys are FanGraphs abbreviations, the Stats API uses AZ / ATH / KC / SD / SF / TB / WSH, so 7 teams lost their opening-day default lineup → `mlb_stats.LINEUP_KEY`; test that all 30 Stats API abbreviations find a lineup (mutation caught); AppTest: ATH defaults = the OAK lineup in 8 of 9 slots (DH Andújar finished the season elsewhere, falls back as before). (2) 2026 selectable (572 batters, Stats API 751 / 868 rows; AppTest with 2026 default: no exception, 5 tabs). (3) `LICENSE` (MIT) added. (4) unused `docs/images/grafana-preview.png` removed.
 
 ## Cloud reachability (measured 2026-11-01, cloud session)
 | Check | Result | Proof |
@@ -27,7 +28,7 @@ Streamlit dashboard (English/Japanese) for MLB bat-tracking metrics: leaderboard
 | `https://share.streamlit.io` | 200 | no login attempted (Reboot still needs the owner's browser) |
 
 ## What this is
-`streamlit_app.py` (single file, ~1,600 lines) loads bat tracking with `savant_extras.bat_tracking` / `bat_tracking_monthly` / `bat_tracking_splits` (Baseball Savant), team names, wRC+ and pitching stats from the MLB Stats API (`mlb_stats.py`, keyless), and static rosters from `wbc_rosters.py` and `mlb_lineups_2025.py`. Seasons offered: 2025, 2024. Python 3.11 on Streamlit Cloud (`runtime.txt`). The app is kept awake by the 6-hourly keepalive in the `wbc-scouting` repo (`streamlit_apps.txt` lists this URL).
+`streamlit_app.py` (single file, ~1,600 lines) loads bat tracking with `savant_extras.bat_tracking` / `bat_tracking_monthly` / `bat_tracking_splits` (Baseball Savant), team names, wRC+ and pitching stats from the MLB Stats API (`mlb_stats.py`, keyless), and static rosters from `wbc_rosters.py` and `mlb_lineups_2025.py`. Seasons offered: 2026, 2025, 2024. Python 3.11 on Streamlit Cloud (`runtime.txt`). The app is kept awake by the 6-hourly keepalive in the `wbc-scouting` repo (`streamlit_apps.txt` lists this URL).
 
 ## Non-negotiable discipline
 0. **Fix what you notice (owner, 2026-12-03: 「全部気づいたら直すべき」).** A defect found while doing something else is fixed in the same session (by PR, with a check), not only written down.
@@ -37,9 +38,6 @@ Streamlit dashboard (English/Japanese) for MLB bat-tracking metrics: leaderboard
 
 ## Next tasks
 None scheduled; only act when the owner asks. Candidates noticed on 2026-11-01 (not verified on the live page):
-- 2026 is not selectable (`st.selectbox(..., [2025, 2024])`).
-- README says "License: MIT" but there is no `LICENSE` file (GitHub detects none).
-- `docs/images/grafana-preview.png` is no longer referenced after the Grafana section was removed.
 - `requirements.txt` is unpinned (`savant-extras>=0.1.0`), so the next reboot installs the latest savant-extras; untested.
 
 ## How to run (cloud, not yet tried there)

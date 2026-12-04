@@ -40,3 +40,13 @@ def test_pitching_columns_ip_from_outs_and_placeholder_rates_become_nan():
     assert df.loc[1, "ERA"] == pytest.approx(3.22) and df.loc[1, "FIP"] == pytest.approx(3.5)
     assert pd.isna(df.loc[2, "ERA"]) and pd.isna(df.loc[2, "K/9"]) and pd.isna(df.loc[2, "FIP"])
     assert df.loc[2, "Team"] == "—"                        # unknown team id is not silently dropped
+
+
+def test_every_stats_api_team_finds_its_default_lineup():
+    import mlb_lineups_2025
+    # the 30 abbreviations /teams returned for 2025 (measured 2026-12-04)
+    stats_api = ["ATH", "ATL", "AZ", "BAL", "BOS", "CHC", "CIN", "CLE", "COL", "CWS", "DET", "HOU",
+                 "KC", "LAA", "LAD", "MIA", "MIL", "MIN", "NYM", "NYY", "PHI", "PIT", "SD", "SEA",
+                 "SF", "STL", "TB", "TEX", "TOR", "WSH"]
+    keys = {mlb_stats.LINEUP_KEY.get(a, a) for a in stats_api}
+    assert keys == set(mlb_lineups_2025.MLB_LINEUPS_2025)
