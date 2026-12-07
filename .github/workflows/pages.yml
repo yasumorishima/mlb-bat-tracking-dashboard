@@ -5,6 +5,9 @@ name: Pages
 # (bat_core.py). Rebuilt on every change to the site or the code it imports, and weekly so a
 # new season's data appears by itself. A fetch error or a short table fails the build, and
 # nothing is deployed (the previous site stays up).
+# Two jobs on purpose: deploy-pages looks the artifact up by listing the run's artifacts, and
+# in the same job as the upload that list can still be empty (run 47908349950, 2026-12-07:
+# "Found 0 artifact(s)" 0.7 s after the upload was finalised).
 
 on:
   push:
@@ -32,12 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment:
-      name: github-pages
-      url: ${{ steps.dep.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,5 +58,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
       - id: dep
         uses: actions/deploy-pages@v4
