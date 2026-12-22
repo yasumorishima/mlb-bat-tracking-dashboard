@@ -26,7 +26,7 @@ function num(m, v, unit) { // a value as shown
   return s + (unit ? t().m[m].u : t().m[m].u === "%" || t().m[m].u === "°" ? t().m[m].u : "");
 }
 function diff(m, d) { // signed difference; 0 after rounding has no sign
-  const s = num(m, Math.abs(d), true).replace("%", ja() ? "ポイント" : " points"), zero = !/[1-9]/.test(s);
+  const s = num(m, Math.abs(d), true).replaceAll("%", ja() ? "ポイント" : " points"), zero = !/[1-9]/.test(s);
   return `${zero ? "±" : d > 0 ? "+" : "−"}${s.replace(" ", "\u00a0")}`;
 }
 const pname = p => (ja() && PLAYER_JA[p.id]) || (p.Name || C.normalizeName(p.name));
