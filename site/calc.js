@@ -6,7 +6,7 @@
 (function (root) {
   "use strict";
 
-  const BAT_SCORE_COLS = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle"];
+  const BAT_SCORE_COLS = ["avg_bat_speed", "ideal_attack_angle_rate"];
   const PIT_SCORE_COLS = [["ERA", true], ["FIP", true], ["K/9", false], ["BB/9", true]];
 
   function rows(tbl) {
@@ -51,24 +51,18 @@
     const i = s.indexOf(", ");
     return i >= 0 ? `${s.slice(i + 2)} ${s.slice(0, i)}` : s;
   }
-  // Python str.split(" ", 1)[-1]
-  const afterFirstSpace = s => { const i = s.indexOf(" "); return i >= 0 ? s.slice(i + 1) : s; };
-  // Python sorted() on str (code points; same as UTF-16 order for these names)
-  const pySort = xs => xs.slice().sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
-  /* Tab 3 (WBC): the app's country loop. `override` = {country: [names]} for a manual lineup. */
-  function wbcTables(batters, pitching, rosters, override) {
+  /* WBC tables. `ids` = {country: {bat: [ids], pit: [ids]}} from site_build (bat_core.on_roster).
+   * `override` = {country: [batter ids]} for a hand-picked line-up. */
+  function wbcTables(batters, pitching, ids, override) {
     const cb = {}, cp = {};
-    for (const [country, roster] of Object.entries(rosters)) {
-      const set = new Set(roster);
-      cb[country] = batters.filter(b => set.has(b.name));
-      cp[country] = pitching.length ? pitching.filter(p => set.has(p.name_lf)) : [];
-    }
-    if (override) for (const [c, names] of Object.entries(override)) {
-      if (names && names.length) { const s = new Set(names); cb[c] = cb[c].filter(b => s.has(b.name)); }
+    for (const [country, m] of Object.entries(ids)) {
+      const bs = new Set((override && override[country] && override[country].length) ? override[country] : m.bat), ps = new Set(m.pit);
+      cb[country] = batters.filter(b => bs.has(b.id));
+      cp[country] = pitching.filter(p => ps.has(p.id));
     }
     let full = [];
-    for (const country of Object.keys(rosters)) {
+    for (const country of Object.keys(ids)) {
       const bat = cb[country], pit = cp[country];
       if (!bat.length) continue; // dropna(subset=["batting_score"])
       const b = battingScore(bat, batters);
@@ -79,7 +73,7 @@
     }
     full = stableSortBy(full, r => -r.overall_score);
     const bat = [], pit = [];
-    for (const country of Object.keys(rosters)) {
+    for (const country of Object.keys(ids)) {
       const b = cb[country];
       if (b.length) bat.push({ country, n: b.length, avg_bat_speed: mean(b.map(x => x.avg_bat_speed)),
         attack_angle: mean(b.map(x => x.attack_angle)), ideal_attack_angle_rate: mean(b.map(x => x.ideal_attack_angle_rate)),
@@ -99,37 +93,49 @@
   const POS_ORDER = ["DH", "1B", "RF", "LF", "CF", "3B", "2B", "SS", "C"];
   function lineupDefaults(names, hardcoded) {
     const out = {};
-    POSITIONS.forEach((pos, i) => {
-      const h = hardcoded ? hardcoded[pos] : undefined;
-      if (h && names.includes(h)) out[pos] = h;
-      else {
-        const idx = POS_ORDER.includes(pos) ? POS_ORDER.indexOf(pos) : i;
-        out[pos] = idx < names.length ? names[idx] : names[0];
-      }
-    });
+    POSITIONS.forEach(pos => { const h = hardcoded ? hardcoded[pos] : undefined; if (h && names.includes(h)) out[pos] = h; });
+    const free = names.filter(n => !Object.values(out).includes(n)); // best wRC+ first, nobody twice
+    POS_ORDER.forEach(pos => { if (!out[pos]) out[pos] = free.length ? free.shift() : names[0]; });
     return out;
   }
 
-  /* Tab 1: DataFrame.nlargest / nsmallest (NaN dropped, ties keep first) then sorted for the chart. */
+  /* Highest (or lowest) n of a metric; missing values dropped, ties keep the input order. */
   function topN(items, key, n, smallest) {
     const valid = items.map((x, i) => [x, i]).filter(([x]) => ok(x[key]));
     valid.sort((a, b) => (smallest ? a[0][key] - b[0][key] : b[0][key] - a[0][key]) || (a[1] - b[1]));
     return valid.slice(0, n).map(z => z[0]);
   }
-
-  /* Python str.format for the app's templates: {name}, {name:+.2f}, {name:.1f}. */
-  function fmt(tpl, vars) {
-    return tpl.replace(/\{(\w+)(?::([+]?)\.(\d+)f)?\}/g, (m, k, plus, d) => {
-      const v = vars[k];
-      if (d === undefined) return String(v);
-      const s = Number(v).toFixed(Number(d));
-      return plus && v >= 0 ? "+" + s : s;
-    });
+  /* Place of one player in a pool: rank 1 = highest (lowest when `smallest`); ties share a rank.
+   * A player outside the pool (too few swings) is counted on top of it. */
+  function standing(pool, player, key, smallest) {
+    const v = player[key];
+    if (!ok(v)) return null;
+    const xs = pool.filter(p => ok(p[key]));
+    const better = xs.filter(p => (smallest ? p[key] < v : p[key] > v)).length;
+    return { rank: better + 1, of: xs.length + (xs.some(p => p.id === player.id) ? 0 : 1) };
   }
-  const pyTitle = s => s.replace(/_/g, " ").replace(/\w\S*/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+  /* A country is ranked only with enough MLB players; the others are listed apart. */
+  const MIN_WBC = { bat: 5, pit: 3 };
+  const enough = r => r.n_batters >= MIN_WBC.bat && r.n_pitchers >= MIN_WBC.pit;
 
-  const api = { rows, mean, minmax, battingScore, pitchingScore, normalizeName, afterFirstSpace, pySort,
-    wbcTables, lineupDefaults, topN, fmt, pyTitle, POSITIONS, POS_ORDER, stableSortBy };
+  /* Chart scale: [lo, hi] around the values and the reference (average), with clean ticks inside. */
+  function scale(values, ref, nTicks) {
+    const xs = values.concat(ok(ref) ? [ref] : []).filter(ok);
+    if (!xs.length) return { lo: 0, hi: 1, ticks: [0, 1], step: 1 };
+    let [mn, mx] = minmax(xs);
+    if (mn === mx) { mn -= 1; mx += 1; }
+    const raw = (mx - mn) / (nTicks || 5), p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 5, 10].map(m => m * p).find(s => s >= raw);
+    const pad = (mx - mn) * 0.04, lo = mn - pad, hi = mx + pad, ticks = [];
+    for (let k = Math.ceil(lo / step); k * step <= hi; k++) ticks.push(Number((k * step).toPrecision(12)));
+    return { lo, hi, ticks, step };
+  }
+
+  /* Search text without accents. */
+  const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+  const api = { rows, ok, mean, minmax, battingScore, pitchingScore, normalizeName, wbcTables, lineupDefaults, topN, standing,
+    MIN_WBC, enough, scale, fold, POSITIONS, POS_ORDER, stableSortBy };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BTCalc = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -3,6 +3,9 @@
 so the site's numbers come from the same functions the app uses (tests/test_site_data.py).
 """
 
+import re
+import unicodedata
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -118,7 +121,7 @@ T = {
         "select_one": "Select at least one player.",
         "search_placeholder": "Type a name to search...",
         "radar_title": "Player Comparison (vs league)",
-        "bar_subtitle": "gray dashed = league avg",
+        "bar_subtitle": "orange dashed = league avg",
         # Tab 3
         "wbc_subheader": "🌍 WBC 2026 Country Strength Comparison",
         "wbc_caption": "Build each country's lineup from their MLB roster players, then compare batting & pitching strength scores.",
@@ -169,10 +172,10 @@ T = {
         "monthly_loaded": "Loaded: {n} rows.",
         # Glossary
         "glossary_title": "📖 Metric Guide",
-        "term_bat_speed": "**Bat Speed (mph)** — Speed of the bat head at the moment of contact. Higher = more power potential.",
-        "term_attack_angle": "**Attack Angle (°)** — Bat trajectory angle at impact. Positive = upward swing. ~10–30° is the optimal range for loft and hard contact.",
-        "term_ideal_aa": "**Ideal AA%** — Percentage of swings with an attack angle between 10° and 30°. Higher = more consistently ideal swing plane.",
-        "term_swing_tilt": "**Swing Tilt (°)** — Tilt of the overall swing plane. Higher value = more uppercut / rotational swing.",
+        "term_bat_speed": "**Bat Speed (mph)** — Speed of the bat's sweet spot, averaged over a player's fastest 90% of swings. Higher = more power potential.",
+        "term_attack_angle": "**Attack Angle (°)** — Bat trajectory angle at impact. Positive = upward swing. ~5–20° is the optimal range for loft and hard contact.",
+        "term_ideal_aa": "**Ideal AA%** — Percentage of swings with an attack angle between 5° and 20°. Higher = more consistently ideal swing plane.",
+        "term_swing_tilt": "**Swing Tilt (°)** — Tilt of the overall swing plane. 0° = flat, higher = steeper. Not good or bad in itself.",
         "term_wrc": "**wRC+** — Weighted Runs Created Plus. Offensive production adjusted for park and league. 100 = league average; 120 = 20% above average.",
         "term_era": "**ERA** — Earned Run Average. Earned runs allowed per 9 innings. Lower = better.",
         "term_fip": "**FIP** — Fielding Independent Pitching. ERA-like stat based only on strikeouts, walks, and home runs — removes defensive influence. Lower = better.",
@@ -184,12 +187,12 @@ T = {
         "color_top5": "🔴 Red = Top 5  ·  🔵 Blue = Others",
         "color_vs_lineup": "🔴 Red = above lineup avg  ·  🔵 Blue = below lineup avg",
         # Graph captions
-        "cap_ideal_aa": "💡 Ideal AA%: % of swings with attack angle 10–30° (the optimal range for hard contact and loft)",
-        "cap_radar_note": "💡 Radar chart is normalized across all players — outer = better. Bat Speed: swing power. Attack Angle: upward tilt at impact. Ideal AA%: % in optimal 10–30° range. Swing Tilt: overall swing plane angle.",
-        "cap_bar_note": "💡 Orange dashed line = league average. Bat Speed (mph): higher = more power. Attack Angle (°): ~10–30° is optimal. Ideal AA%: higher = more consistent. Swing Tilt (°): higher = more uppercut swing.",
+        "cap_ideal_aa": "💡 Ideal AA%: % of swings with attack angle 5–20° (the optimal range for hard contact and loft)",
+        "cap_radar_note": "💡 Radar chart is normalized across all players — outer = higher (for Attack Angle and Swing Tilt higher is not better). Bat Speed: swing power. Attack Angle: upward tilt at impact. Ideal AA%: % in optimal 5–20° range. Swing Tilt: overall swing plane angle.",
+        "cap_bar_note": "💡 Orange dashed line = league average. Bat Speed (mph): higher = more power. Attack Angle (°): ~5–20° is optimal. Ideal AA%: higher = more consistent. Swing Tilt (°): higher = steeper swing.",
         "cap_wbc_overall": "💡 Overall Score = average of Batting Score + Pitching Score (0–100, MLB roster players only). Batting score always uses batter data regardless of the Player type setting. ⚠️ Countries with fewer MLB players have less reliable scores — treat as provisional.",
-        "cap_wbc_scatter": "💡 Batting Score: Bat Speed + Ideal AA% + Attack Angle. Pitching Score: ERA + FIP + K/9 + BB/9 (all normalized to 0–100)",
-        "cap_composite": "💡 Composite Batting Score: Bat Speed + Attack Angle + Ideal AA% combined and normalized to 0–100",
+        "cap_wbc_scatter": "💡 Batting Score: Bat Speed + Ideal AA%. Pitching Score: ERA + FIP + K/9 + BB/9 (all normalized to 0–100)",
+        "cap_composite": "💡 Composite Batting Score: Bat Speed + Ideal AA% combined and normalized to 0–100",
         # Tab names
         "tab1_name": "🏆 Leaderboard",
         "tab2_name": "👤 Player Comparison",
@@ -291,7 +294,7 @@ powered by [savant-extras](https://github.com/yasumorishima/savant-extras).
         "select_one": "選手を1人以上選んでください。",
         "search_placeholder": "名前を入力して検索...",
         "radar_title": "選手比較（リーグ全体で正規化）",
-        "bar_subtitle": "灰色点線 = リーグ平均",
+        "bar_subtitle": "オレンジ点線 = リーグ平均",
         # Tab 3
         "wbc_subheader": "🌍 WBC 2026 国別戦力比較",
         "wbc_caption": "各国のMLB所属選手データから打撃・投球スコアを算出して比較します。",
@@ -342,10 +345,10 @@ powered by [savant-extras](https://github.com/yasumorishima/savant-extras).
         "monthly_loaded": "{n}行のデータを読み込みました。",
         # Glossary
         "glossary_title": "📖 指標解説",
-        "term_bat_speed": "**Bat Speed（バットスピード, mph）** — インパクト時のバットヘッドの速度。高いほどパワーポテンシャルが大きい。",
-        "term_attack_angle": "**Attack Angle（アタックアングル, °）** — インパクト時のバット軌道の角度。正値 = 上向きスイング。10〜30°がフライボール打球に最適とされる。",
-        "term_ideal_aa": "**Ideal AA%（理想アタックアングル率）** — アタックアングルが10〜30°（理想範囲）に入るスイングの割合。高いほど安定して好条件の打球を生みやすい。",
-        "term_swing_tilt": "**Swing Tilt（スイング傾斜, °）** — スイング面の傾き角度。値が大きいほどアッパースイング・回転スイング傾向。",
+        "term_bat_speed": "**Bat Speed（バットスピード, mph）** — バットの芯の速さ。速いほうから90%のスイングの平均。高いほどパワーポテンシャルが大きい。",
+        "term_attack_angle": "**Attack Angle（アタックアングル, °）** — インパクト時のバット軌道の角度。正値 = 上向きスイング。5〜20°がフライボール打球に最適とされる。",
+        "term_ideal_aa": "**Ideal AA%（理想アタックアングル率）** — アタックアングルが5〜20°（理想範囲）に入るスイングの割合。高いほど安定して好条件の打球を生みやすい。",
+        "term_swing_tilt": "**Swing Tilt（スイング傾斜, °）** — スイング面の傾き角度。0°は地面と平行、大きいほど縦振り。良し悪しを示す数字ではない。",
         "term_wrc": "**wRC+（加重得点創出力）** — 球場・リーグ補正済みの打撃貢献指標。100 = リーグ平均。120 = 平均より20%優秀。",
         "term_era": "**ERA（防御率）** — 9イニングあたりの自責点。低いほど優秀。",
         "term_fip": "**FIP（守備無関係防御率）** — 三振・四球・本塁打のみで算出するERA類似指標。守備の影響を排除して投手の実力を測る。低いほど優秀。",
@@ -357,12 +360,12 @@ powered by [savant-extras](https://github.com/yasumorishima/savant-extras).
         "color_top5": "🔴 赤 = 上位5チーム  ·  🔵 青 = それ以外",
         "color_vs_lineup": "🔴 赤 = ラインナップ平均以上  ·  🔵 青 = 平均未満",
         # Graph captions
-        "cap_ideal_aa": "💡 理想AA%（Ideal AA%）: アタックアングルが10〜30°（強い打球・フライが生まれやすい理想範囲）に入るスイングの割合",
-        "cap_radar_note": "💡 レーダーチャートは全選手で正規化済み — 外側ほど優秀。バットスピード: スイングの力強さ。アタックアングル: インパクト時の上向き角度。理想AA%: 10〜30°（最適範囲）に入る割合。スイング傾斜: スイング面の傾き角度。",
-        "cap_bar_note": "💡 オレンジ点線 = リーグ平均。バットスピード（mph）: 高いほどパワー大。アタックアングル（°）: 10〜30°が最適。理想AA%: 高いほど安定。スイング傾斜（°）: 高いほどアッパースイング傾向。",
+        "cap_ideal_aa": "💡 理想AA%（Ideal AA%）: アタックアングルが5〜20°（強い打球・フライが生まれやすい理想範囲）に入るスイングの割合",
+        "cap_radar_note": "💡 レーダーチャートは全選手で正規化済み — 外側ほど値が大きい（アタックアングルとスイング傾斜は大きいほど良いわけではない）。バットスピード: スイングの力強さ。アタックアングル: インパクト時の上向き角度。理想AA%: 5〜20°（最適範囲）に入る割合。スイング傾斜: スイング面の傾き角度。",
+        "cap_bar_note": "💡 オレンジ点線 = リーグ平均。バットスピード（mph）: 高いほどパワー大。アタックアングル（°）: 5〜20°が最適。理想AA%: 高いほど安定。スイング傾斜（°）: 大きいほど縦振り。",
         "cap_wbc_overall": "💡 総合スコア = 打撃スコア + 投球スコアの平均（各0〜100、MLB所属選手のみ）。打撃スコアは選手タイプの設定に関係なく常に打者データを使用。⚠️ MLB在籍選手が少ない国はスコアの信頼性が低く、暫定値として参考程度に。",
-        "cap_wbc_scatter": "💡 打撃スコア: バットスピード + 理想AA% + アタックアングルを正規化。投球スコア: ERA + FIP + K/9 + BB/9を正規化（各0〜100）",
-        "cap_composite": "💡 複合打撃スコア: バットスピード + アタックアングル + 理想AA%を組み合わせて0〜100に正規化",
+        "cap_wbc_scatter": "💡 打撃スコア: バットスピード + 理想AA%を正規化。投球スコア: ERA + FIP + K/9 + BB/9を正規化（各0〜100）",
+        "cap_composite": "💡 複合打撃スコア: バットスピード + 理想AA%を組み合わせて0〜100に正規化",
         # Tab names
         "tab1_name": "🏆 リーダーボード",
         "tab2_name": "👤 選手比較",
@@ -430,7 +433,7 @@ powered by [savant-extras](https://github.com/yasumorishima/savant-extras).
 def pitching_table(stats: pd.DataFrame) -> pd.DataFrame:
     """Pitchers with IP >= 20 from mlb_stats.pitching(), with a "Last, First" name for WBC rosters."""
     df = stats
-    df = df[df["IP"] >= 20].drop(columns="id").reset_index(drop=True)
+    df = df[df["IP"] >= 20].reset_index(drop=True)
     df["name_lf"] = df["Name"].apply(
         lambda n: f"{n.split()[-1]}, {' '.join(n.split()[:-1])}"
     )
@@ -454,9 +457,30 @@ def normalize_name(last_first: str) -> str:
     return last_first
 
 
+def name_key(name: str) -> str:
+    """Spelling-independent key of a player name ("Last, First" or "First Last"): no accents,
+    dots, apostrophes or Jr./II, tokens sorted. The WBC rosters, Savant and the Stats API spell the
+    same player differently (Tatis Jr. / Tatis, Sánchez / Sanchez, De Jesus)."""
+    n = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    tokens = re.split(r"[\s,\-]+", n.replace(".", "").replace("'", ""))
+    return " ".join(sorted(x for x in tokens if x and x not in {"jr", "sr", "ii", "iii"}))
+
+
+# Same name as a WBC player, another person: the Panama roster's Logan Allen is 671106 (Stats API,
+# sportId 51, 2026), not 663531.
+WBC_NAMESAKES = {663531}
+
+
+def on_roster(df: pd.DataFrame, roster: list[str], col: str = "name") -> pd.Series:
+    """Mask of the rows whose player is on a WBC roster."""
+    keys = {name_key(n) for n in roster}
+    return df[col].map(lambda n: name_key(n) in keys) & ~df["id"].isin(WBC_NAMESAKES)
+
+
 def compute_batting_score(df_players: pd.DataFrame, df_all: pd.DataFrame) -> float:
     scores = []
-    for col in ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle"]:
+    # attack_angle is not scored: the good range is 5-20 deg (MLB glossary), so "higher = better" is wrong for it
+    for col in ["avg_bat_speed", "ideal_attack_angle_rate"]:
         if col not in df_players.columns or df_players[col].isna().all():
             continue
         mn, mx = df_all[col].min(), df_all[col].max()

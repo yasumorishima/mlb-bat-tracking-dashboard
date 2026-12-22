@@ -1,34 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MLB Bat Tracking</title>
-<meta name="description" content="MLB bat tracking (Hawk-Eye) dashboard: bat speed, attack angle, swing tilt leaderboards, player comparison, WBC 2026 country strength, team lineups and monthly trends, 2024-2026.">
+<title>MLB バットトラッキング</title>
+<meta name="description" content="大リーグの打者のスイングの速さと角度（Hawk-Eye のバットトラッキング、2024〜2026年）。ランキング、選手の比較、チーム、WBC出場国。MLB bat tracking: rankings, player comparison, teams and WBC nations.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚾</text></svg>">
 <link rel="stylesheet" href="style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.0/plotly.min.js" defer></script>
 <script src="calc.js" defer></script>
+<script src="text.js" defer></script>
+<script src="charts.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="brand" id="title">⚾ Bat Tracking</div>
-  <div class="lang">
-    <button data-lang="en" type="button">🇺🇸 English</button>
-    <button data-lang="ja" type="button">🇯🇵 日本語</button>
+<header class="top"><div class="wrap">
+  <div class="brand"><b id="brand">MLB バットトラッキング</b><span id="tag"></span></div>
+  <div class="lang" role="group" aria-label="Language / 言語">
+    <button data-lang="ja" type="button" lang="ja">日本語</button>
+    <button data-lang="en" type="button" lang="en">English</button>
   </div>
-</header>
-<section class="ctl">
-  <div id="controls" class="row"></div>
-  <div id="caption" class="caption"></div>
-</section>
-<main>
-  <div id="badge"></div>
-  <div id="guide"></div>
-  <nav id="tabs" class="tabs" role="tablist"></nav>
-  <div id="tab"><p class="muted">Loading…</p></div>
-</main>
+</div></header>
+<nav id="tabs" class="tabs"></nav>
+<main id="page"><p class="muted">読み込み中… / Loading…</p></main>
 <footer id="footer"></footer>
 </body>
 </html>

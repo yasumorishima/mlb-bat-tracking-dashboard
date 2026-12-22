@@ -1,646 +1,395 @@
-/* MLB Bat Tracking Dashboard — static site (GitHub Pages).
- * Port of streamlit_app.py: same five tabs, filters, texts (bat_core.T) and numbers.
- * Data: data/common.json + data/<season>.json, built by site_build/build.py from the same
- * sources and functions as the app; selection-dependent parts are composed by site/calc.js. */
+/* MLB bat tracking — static site (GitHub Pages). Data: data/common.json + data/<season>.json, built by
+ * site_build/build.py. calc.js = numbers, charts.js = drawing, text.js = texts, this file = the pages.
+ * The address (#rank?y=2026&m=…) holds what is on screen, so a view can be shared and Back works. */
 "use strict";
-
-const C = window.BTCalc;
-const BLUE = "#1f4e79", RED = "#c0392b", AVG = "#e67e22";
-const PALETTE = ["#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c", "#98df8a", "#d62728", "#ff9896",
-  "#9467bd", "#c5b0d5", "#8c564b", "#c49c94", "#e377c2", "#f7b6d2", "#7f7f7f", "#c7c7c7", "#bcbd22", "#dbdb8d",
-  "#17becf", "#9edae5"]; // matplotlib tab20, the app's PALETTE
-const MONTHS = { 4: "Apr", 5: "May", 6: "Jun", 7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct" };
-const BAT_KEYS = ["avg_bat_speed", "attack_angle", "ideal_attack_angle_rate", "swing_tilt"];
-const P_KEYS = ["ERA", "FIP", "K/9", "BB/9"];
-const LOWER_BETTER = { ERA: true, FIP: true, "K/9": false, "BB/9": true };
-const CMP_LABELS = { avg_bat_speed: "Avg Bat Speed (mph)", attack_angle: "Attack Angle (°)",
-  ideal_attack_angle_rate: "Ideal AA%", swing_tilt: "Swing Tilt (°)" };
-
-// Site-only texts (the rest is bat_core.T, shipped in common.json).
-const SITE = {
-  en: {
-    loading: "Loading…", failed: "Could not load the data.", reset: "🔄 Reset",
-    built: d => `Data built ${d} (UTC) from Baseball Savant and the MLB Stats API; refreshed weekly.`,
-    monthly_caption: n => `Month-by-month bat speed, ${n} player-months. Select players to overlay.`,
-    footer: "Data: <a href='https://baseballsavant.mlb.com/'>Baseball Savant</a> (Hawk-Eye bat tracking, MLB Advanced Media) via <a href='https://github.com/yasumorishima/savant-extras'>savant-extras</a>; teams, wRC+ and pitching stats from the <a href='https://statsapi.mlb.com/'>MLB Stats API</a> (Data © MLB Advanced Media, <a href='http://gdx.mlb.com/components/copyright.txt'>terms</a>). Not affiliated with MLB. Code MIT — <a href='https://github.com/yasumorishima/mlb-bat-tracking-dashboard'>GitHub</a>",
-    guide: `**MLB Bat Tracking Dashboard** visualizes swing metrics captured by Hawk-Eye (2024–), powered by [savant-extras](https://github.com/yasumorishima/savant-extras).
-
-**🚀 Getting started**
-1. Choose **Season**, **Player type** (batter / pitcher) and optional filters at the top
-2. Switch between tabs to explore — every number is precomputed, nothing to load
-
-**📊 Tabs**
-| Tab | Description |
-|---|---|
-| 🏆 Leaderboard | Top-N ranking bar chart for any metric |
-| 👤 Player Comparison | Radar chart + bar charts comparing up to 6 players |
-| 🌍 WBC Country Strength | Batting & pitching strength scores for the WBC 2026 nations |
-| ⚾ Team Lineup Builder | Compare all teams, or build a 9-man lineup |
-| 📅 Monthly Trend | Month-by-month bat speed trend for selected players |`,
-    batting_metrics: "**Batting metrics**", pitching_metrics: "**Pitching metrics**",
-    remove: "remove", no_match: "No match",
-  },
-  ja: {
-    loading: "読み込み中…", failed: "データを読み込めませんでした。", reset: "🔄 リセット",
-    built: d => `データ作成 ${d}（UTC）。Baseball Savant と MLB Stats API から毎週更新しています。`,
-    monthly_caption: n => `月ごとのバットスピード（選手×月 ${n} 件）。重ねて表示する選手を選んでください。`,
-    footer: "データ: <a href='https://baseballsavant.mlb.com/'>Baseball Savant</a>（Hawk-Eye のバットトラッキング、MLB Advanced Media）を <a href='https://github.com/yasumorishima/savant-extras'>savant-extras</a> で取得。チーム・wRC+・投手成績は <a href='https://statsapi.mlb.com/'>MLB Stats API</a>（Data © MLB Advanced Media, <a href='http://gdx.mlb.com/components/copyright.txt'>terms</a>）。MLB とは関係ありません。コード MIT — <a href='https://github.com/yasumorishima/mlb-bat-tracking-dashboard'>GitHub</a>",
-    guide: `**MLB Bat Tracking Dashboard** は、Hawk-Eye で計測したスイング指標（2024年〜）を可視化するページです。データは [savant-extras](https://github.com/yasumorishima/savant-extras) 経由で Baseball Savant から取得しています。
-
-**🚀 使い方**
-1. 上の欄で **シーズン**・**選手タイプ**（batter = 打者 / pitcher = 投手）・フィルタを選ぶ
-2. タブを切り替えて分析・比較（数字はすべて事前に計算済みで、読み込み待ちはありません）
-
-**📊 タブ一覧**
-| タブ | 内容 |
-|---|---|
-| 🏆 リーダーボード | 任意の指標で Top-N ランキングを棒グラフ表示 |
-| 👤 選手比較 | 最大6選手をレーダーチャート・棒グラフで比較 |
-| 🌍 WBC国別戦力 | WBC 2026 参加国の打撃・投球スコアを比較 |
-| ⚾ チームラインナップ | 全チーム比較、または9人のラインナップを組む |
-| 📅 月次トレンド | 選手ごとの月別バットスピード推移を表示 |`,
-    batting_metrics: "**打撃指標**", pitching_metrics: "**投球指標**",
-    remove: "外す", no_match: "該当なし",
-  },
-};
-
-let COMMON = null;
+const C = BTCalc, G = BTCharts, { TX, TEAM_JA, COUNTRY_JA, PLAYER_JA } = BTText, esc = G.esc;
+const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]; // fixed order (validated palette)
+const BAT = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle", "swing_tilt"], PIT = ["ERA", "FIP", "K/9", "BB/9"];
+const NEUTRAL = new Set(["attack_angle", "swing_tilt"]), LOW_GOOD = new Set(["ERA", "FIP", "BB/9"]);
+const MIN = { bat: [50, 200, 400, 800], pit: [20, 50, 100, 162] }, SHOW = [10, 20, 50];
+const PAGES = ["rank", "compare", "team", "wbc"];
+const FIRST = { bat: [660271, 592450, 691406], pit: [808967, 694973, 669373] }; // Ohtani, Judge, Caminero / Yamamoto, Skenes, Skubal
+const DEF = { page: "rank", y: null, k: "bat", m: "avg_bat_speed", o: "0", hand: "", t: "", c: "", minb: 200, minp: 50, n: 20, f: "", b: "", p: "", v: "all", tm: "", ls: "", w: "" };
+let S = Object.assign({}, DEF), COMMON = null, lang = "ja", hideTip = () => {};
 const SEASONS = {};
-const S = { // page state
-  lang: (() => { try { const v = localStorage.getItem("bt_lang"); if (v) return v; } catch (e) { /* ignore */ }
-    return (navigator.language || "").startsWith("ja") ? "ja" : "en"; })(),
-  year: 2026, ptype: "batter", side: "all", wbc: "all", team: "all", tab: 0,
-  lbMetric: "avg_bat_speed", lbTop: null, pMetric: "BB/9", pTop: null,
-  cmpSel: [], pCmpSel: [],
-  wbcMode: "auto", wbcCountry: null, wbcLineup: null, wbcRadar: null,
-  teamView: "compare", teamSel: null, slots: null, cmpMetric: "avg_bat_speed", teamRadar: null,
-  monthSel: null,
-};
-const t = () => COMMON.T[S.lang];
-const st = () => SITE[S.lang];
-const $ = (sel, el = document) => el.querySelector(sel);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const f = (v, d) => (v === null || v === undefined || Number.isNaN(v) ? "—" : Number(v).toFixed(d));
+try { lang = localStorage.getItem("bt_lang") || ((navigator.language || "").startsWith("ja") ? "ja" : "en"); } catch (e) { /* storage blocked */ }
+if (!TX[lang]) lang = "en";
+const t = () => TX[lang], ja = () => lang === "ja";
+const $ = (s, el = document) => el.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 
-// ── Tiny Markdown (the app's texts: **bold**, [links](), numbered lists, tables, ### headings) ──
-function md(src) {
-  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "<a href='$2' target='_blank' rel='noopener'>$1</a>");
-  const out = []; const lines = src.split("\n"); let i = 0;
-  while (i < lines.length) {
-    const l = lines[i];
-    if (l.startsWith("|")) {
-      const tbl = [];
-      while (i < lines.length && lines[i].startsWith("|")) { tbl.push(lines[i]); i++; }
-      const cells = r => r.split("|").slice(1, -1).map(c => c.trim());
-      const body = tbl.slice(2).map(r => "<tr>" + cells(r).map(c => `<td>${inline(c)}</td>`).join("") + "</tr>").join("");
-      out.push(`<div class="tw"><table><thead><tr>${cells(tbl[0]).map(c => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`);
-      continue;
-    }
-    if (/^\d+\. /.test(l)) {
-      const items = [];
-      while (i < lines.length && /^\d+\. /.test(lines[i])) { items.push(lines[i].replace(/^\d+\. /, "")); i++; }
-      out.push("<ol>" + items.map(x => `<li>${inline(x)}</li>`).join("") + "</ol>");
-      continue;
-    }
-    if (l.startsWith("### ")) out.push(`<h3>${inline(l.slice(4))}</h3>`);
-    else if (l.trim()) out.push(`<p>${inline(l)}</p>`);
-    i++;
+// ── Values and names ─────────────────────────────────────────────────────────
+const DEC = { ERA: 2, FIP: 2, "K/9": 1, "BB/9": 1 };
+function num(m, v, unit) { // a value as shown
+  if (!C.ok(v)) return t().dash;
+  const s = m === "ideal_attack_angle_rate" ? (v * 100).toFixed(1) : v.toFixed(DEC[m] === undefined ? 1 : DEC[m]);
+  return s + (unit ? t().m[m].u : t().m[m].u === "%" || t().m[m].u === "°" ? t().m[m].u : "");
+}
+function diff(m, d) { // signed difference; 0 after rounding has no sign
+  const s = num(m, Math.abs(d), true).replaceAll("%", ja() ? "ポイント" : " points"), zero = !/[1-9]/.test(s);
+  return `${zero ? "±" : d > 0 ? "+" : "−"}${s.replace(" ", "\u00a0")}`;
+}
+const pname = p => (ja() && PLAYER_JA[p.id]) || (p.Name || C.normalizeName(p.name));
+const tname = a => (a === "—" || !a ? "" : ja() ? TEAM_JA[a] || a : nick(COMMON.team_names[a] || a));
+const nick = n => /(White Sox|Red Sox|Blue Jays|\S+)$/.exec(n)[0];
+const cparts = c => { const i = c.indexOf(" "); return [c.slice(0, i), c.slice(i + 1)]; };
+const cname = c => { const [fl, n] = cparts(c); return `${fl} ${ja() ? COUNTRY_JA[n] || n : n}`; };
+const cplain = c => { const n = cparts(c)[1]; return ja() ? COUNTRY_JA[n] || n : n; };
+
+// ── Data of the season ───────────────────────────────────────────────────────
+function D() {
+  const d = SEASONS[S.y];
+  if (!d.bat) {
+    d.bat = C.rows(d.batters);
+    d.pit = C.rows(d.pitching).map(p => Object.assign(p, { team: p.Team }));
+    const byId = new Map(d.bat.map(b => [b.id, b]));
+    d.byId = byId;
+    d.full = C.rows(d.roster).map(r => Object.assign({}, byId.get(r.id), { Team: r.Team, "wRC+": r["wRC+"] }));
+    d.month = C.rows(d.monthly);
   }
-  return out.join("");
+  return d;
 }
+const kind = () => (S.k === "pit" ? { pit: true, all: D().pit, ms: PIT, amt: "IP", min: S.minp } : { pit: false, all: D().bat, ms: BAT, amt: "competitive_swings", min: S.minb });
+const pool = K => K.all.filter(p => p[K.amt] >= K.min - 1e-9); // the players the average and the places are counted on
+const amount = (K, p) => (K.pit ? t().ip(`${Math.floor(p.IP + 1e-6)}${["", "⅓", "⅔"][Math.round((p.IP % 1) * 3) % 3]}`) : t().swings(p.competitive_swings));
 
-// ── Charts (Plotly; the app's matplotlib charts) ─────────────────────────────
-const PCFG = { displayModeBar: false, responsive: true };
-const BASE = { margin: { l: 10, r: 20, t: 10, b: 40 }, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
-  font: { family: "system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif", size: 12, color: "#222" } };
-function plot(el, data, layout) { Plotly.react(el, data, Object.assign({}, BASE, layout), PCFG); }
-
-// Horizontal bar chart with a dashed average line (ax.barh + ax.axvline + bar_label).
-function hbar(el, o) {
-  const n = o.labels.length;
-  const y = o.labels.map((_, i) => i);
-  const data = [{ type: "bar", orientation: "h", x: o.values, y, marker: { color: o.colors },
-    text: o.text, textposition: "outside", cliponaxis: false, hoverinfo: "text",
-    hovertext: o.labels.map((l, i) => `${l}: ${o.text ? o.text[i] : o.values[i]}`), showlegend: false }];
-  if (o.avg !== undefined) data.push({ type: "scatter", mode: "lines", x: [o.avg, o.avg], y: [-0.6, n - 0.4],
-    line: { color: AVG, dash: "dash", width: 2 }, name: o.avgLabel, hoverinfo: "name" });
-  plot(el, data, {
-    height: Math.max(o.minH || 220, n * (o.rowH || 22) + 90),
-    margin: { l: 10, r: 40, t: o.avg !== undefined ? 36 : 10, b: 44 },
-    xaxis: { range: o.xrange, title: { text: o.xlabel || "" }, gridcolor: "#e5e5e5", zeroline: false },
-    yaxis: { tickvals: y, ticktext: o.labels, automargin: true, range: [-0.6, n - 0.4] },
-    legend: { orientation: "h", x: 0, y: 1.02, yanchor: "bottom" },
-  });
+// ── State in the address ─────────────────────────────────────────────────────
+function toHash() {
+  const q = Object.keys(DEF).filter(k => k !== "page" && String(S[k]) !== String(k === "y" ? COMMON.years[0] : DEF[k])).map(k => `${k}=${encodeURIComponent(S[k])}`).join("&");
+  return `#${S.page}${q ? `?${q}` : ""}`;
 }
-function radar(el, o) {
-  const th = o.theta.concat([o.theta[0]]);
-  const data = o.series.map(s => ({ type: "scatterpolar", r: s.r.concat([s.r[0]]), theta: th, name: s.name,
-    mode: "lines", line: { color: s.color, width: 2 }, fill: "toself", fillcolor: hexA(s.color, 0.08),
-    hovertemplate: "%{theta}: %{r:.2f}<extra>" + esc(s.name) + "</extra>" }));
-  plot(el, data, { height: 420, margin: { l: 40, r: 40, t: 20, b: 20 },
-    polar: { radialaxis: { showticklabels: false, ticks: "" } },
-    legend: { orientation: "h", x: 0, y: -0.05, yanchor: "top" } });
+function fromHash() {
+  const [pg, q] = location.hash.slice(1).split("?"), s = Object.assign({}, DEF, { y: COMMON.years[0] });
+  if (PAGES.includes(pg)) s.page = pg;
+  new URLSearchParams(q || "").forEach((v, k) => { if (k in DEF && k !== "page") s[k] = typeof DEF[k] === "number" ? Number(v) : v; });
+  s.y = COMMON.years.includes(Number(s.y)) ? Number(s.y) : COMMON.years[0];
+  if (!["bat", "pit"].includes(s.k)) s.k = "bat";
+  if (!(s.k === "pit" ? PIT : BAT).includes(s.m)) s.m = s.k === "pit" ? "ERA" : "avg_bat_speed";
+  if (!MIN.bat.includes(s.minb)) s.minb = DEF.minb;
+  if (!MIN.pit.includes(s.minp)) s.minp = DEF.minp;
+  if (!SHOW.includes(s.n)) s.n = DEF.n;
+  if (!["", "R", "L"].includes(s.hand)) s.hand = "";
+  if (!(s.t in TEAM_JA)) s.t = "";
+  if (!COMMON.countries.includes(s.c)) s.c = "";
+  if (!["all", "build"].includes(s.v)) s.v = "all";
+  return s;
 }
-function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
-function scatterLabeled(el, o) {
-  const mx = C.mean(o.x), my = C.mean(o.y);
-  plot(el, [{ type: "scatter", mode: "markers+text", x: o.x, y: o.y, text: o.text, textposition: "top right",
-    textfont: { size: 10 }, marker: { size: 12, color: BLUE, opacity: 0.8 }, cliponaxis: false,
-    hovertemplate: "%{text}: %{x:.1f}, %{y:.1f}<extra></extra>" }], {
-    height: 440, margin: { l: 50, r: 30, t: 10, b: 50 }, showlegend: false,
-    xaxis: { title: { text: o.xlabel }, gridcolor: "#eee", zeroline: false },
-    yaxis: { title: { text: o.ylabel }, gridcolor: "#eee", zeroline: false },
-    shapes: [{ type: "line", xref: "x", yref: "paper", x0: mx, x1: mx, y0: 0, y1: 1, line: { color: "gray", dash: "dash", width: 1 }, opacity: 0.5 },
-      { type: "line", xref: "paper", yref: "y", x0: 0, x1: 1, y0: my, y1: my, line: { color: "gray", dash: "dash", width: 1 }, opacity: 0.5 }],
-  });
+async function go(patch, opt = {}) { // change something and redraw
+  Object.assign(S, patch);
+  const h = toHash();
+  if (h !== location.hash) history[opt.replace ? "replaceState" : "pushState"](null, "", h);
+  await show(opt);
 }
-// One small vertical bar chart per metric (the app's 1×4 subplots).
-function vbars(el, o) {
-  const x = o.labels.map((_, i) => i);
-  const valid = o.values.filter(v => v !== null && !Number.isNaN(v));
-  let range;
-  if (valid.length) { const mn = Math.min(...valid), mx = Math.max(...valid), pad = (mx - mn) * 0.2 + o.padAdd; range = [mn - pad * 0.3, mx + pad]; }
-  plot(el, [{ type: "bar", x, y: o.values, marker: { color: o.colors }, text: o.values.map(v => f(v, o.dec)),
-    textposition: "outside", cliponaxis: false, hovertext: o.full, hoverinfo: "text+y", showlegend: false },
-  { type: "scatter", mode: "lines", x: [-0.5, o.labels.length - 0.5], y: [o.avg, o.avg], line: { color: AVG, dash: "dash", width: 2 },
-    name: `avg ${f(o.avg, o.dec)}`, hoverinfo: "name" }], {
-    height: 300, margin: { l: 40, r: 10, t: 30, b: 70 },
-    xaxis: { tickvals: x, ticktext: o.labels, tickangle: -30 }, yaxis: { range, gridcolor: "#e5e5e5" },
-    legend: { orientation: "h", x: 0, y: 1.0, yanchor: "bottom", font: { size: 10 } },
-  });
+async function load(y) {
+  if (SEASONS[y]) return;
+  const r = await fetch(`data/${y}.json`);
+  if (!r.ok) throw new Error(`${y}.json ${r.status}`);
+  SEASONS[y] = await r.json();
 }
-
-// ── Small UI pieces ──────────────────────────────────────────────────────────
-function h(tag, attrs, html) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else e.setAttribute(k, v); }
-  if (html !== undefined) e.innerHTML = html;
-  return e;
-}
-function selectBox(label, options, value, onChange, fmtOpt) {
-  const w = h("label", { class: "fld" }, `<span>${label}</span>`);
-  const s = h("select");
-  options.forEach(o => { const op = h("option"); op.value = String(o); op.textContent = fmtOpt ? fmtOpt(o) : o; if (String(o) === String(value)) op.selected = true; s.appendChild(op); });
-  s.addEventListener("change", () => onChange(options.find(o => String(o) === s.value)));
-  w.appendChild(s);
-  return w;
-}
-function radio(label, options, value, onChange) {
-  const w = h("div", { class: "fld" }, `<span>${label}</span>`);
-  const seg = h("div", { class: "seg", role: "radiogroup" });
-  options.forEach(([v, lab]) => {
-    const b = h("button", { type: "button", class: v === value ? "on" : "", role: "radio", "aria-checked": String(v === value) }, esc(lab));
-    b.addEventListener("click", () => onChange(v));
-    seg.appendChild(b);
-  });
-  w.appendChild(seg);
-  return w;
-}
-function slider(label, min, max, step, value, onChange) {
-  const w = h("label", { class: "fld slider" }, `<span>${label}: <b>${value}</b></span>`);
-  const r = h("input", { type: "range", min, max, step, value });
-  r.addEventListener("input", () => { w.querySelector("b").textContent = r.value; });
-  r.addEventListener("change", () => onChange(Number(r.value)));
-  w.appendChild(r);
-  return w;
-}
-// Multiselect with type-to-search (st.multiselect, max_selections).
-function multiSelect(label, options, selected, max, onChange, opts = {}) {
-  const fmtOpt = opts.format || (x => x);
-  const w = h("div", { class: "fld ms" }, `<span>${label}</span>`);
-  const box = h("div", { class: "msbox" });
-  selected.forEach((v, i) => {
-    const chip = h("span", { class: "chip" }, `${opts.dots ? `<i style="background:${PALETTE[i]}"></i>` : ""}${esc(fmtOpt(v))} `);
-    const x = h("button", { type: "button", "aria-label": `${st().remove} ${fmtOpt(v)}` }, "×");
-    x.addEventListener("click", () => onChange(selected.filter(s => s !== v)));
-    chip.appendChild(x); box.appendChild(chip);
-  });
-  const inp = h("input", { type: "text", placeholder: selected.length >= max ? "" : (opts.placeholder || ""), autocomplete: "off" });
-  if (selected.length >= max) inp.disabled = true;
-  box.appendChild(inp);
-  w.appendChild(box);
-  const list = h("div", { class: "mslist", hidden: "" });
-  w.appendChild(list);
-  const show = () => {
-    const q = inp.value.trim().toLowerCase();
-    const avail = options.filter(o => !selected.includes(o) && fmtOpt(o).toLowerCase().includes(q)).slice(0, 40);
-    list.innerHTML = "";
-    if (!avail.length) list.appendChild(h("div", { class: "muted it" }, esc(st().no_match)));
-    avail.forEach(o => {
-      const it = h("div", { class: "it", role: "option" }, esc(fmtOpt(o)));
-      it.addEventListener("mousedown", e => { e.preventDefault(); onChange(selected.concat([o]).slice(0, max)); });
-      list.appendChild(it);
-    });
-    list.hidden = false;
-  };
-  inp.addEventListener("focus", show);
-  inp.addEventListener("input", show);
-  inp.addEventListener("blur", () => { list.hidden = true; });
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") { const first = list.querySelector(".it[role=option]"); if (first) first.dispatchEvent(new MouseEvent("mousedown")); } });
-  return w;
-}
-function metrics(items) { // st.metric row: [label, value, delta?]
-  const w = h("div", { class: "metrics" });
-  items.forEach(([l, v, d]) => w.appendChild(h("div", { class: "metric" },
-    `<div class="ml">${esc(l)}</div><div class="mv">${esc(v)}</div>${d !== undefined ? `<div class="md ${String(d).trim().startsWith("-") || String(d).includes(" -") ? "neg" : "pos"}">${esc(d)}</div>` : ""}`)));
-  return w;
-}
-function details(title, html, open) { const d = h("details", open ? { open: "" } : {}); d.appendChild(h("summary", {}, md(title).replace(/^<p>|<\/p>$/g, ""))); d.appendChild(h("div", { class: "dbody" }, html)); return d; }
-function glossary(keys) { return details(t().glossary_title, keys.map(k => md(k.startsWith("**") ? k : t()[k])).join("")); }
-function caption(text) { return h("div", { class: "caption" }, md(text)); }
-function chartBox(title) { const w = h("div", { class: "chart" }); if (title) w.appendChild(h("h4", {}, esc(title))); const p = h("div", { class: "plot" }); w.appendChild(p); return [w, p]; }
-function table(headers, rowsHtml, cls) {
-  return h("div", { class: "tw" }, `<table class="${cls || ""}"><thead><tr>${headers.map(x => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rowsHtml.map(r => `<tr>${r.map((c, i) => `<td${i ? "" : " class='l'"}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
-}
-const info = (cls, text) => h("div", { class: `alert ${cls}` }, md(text));
-
-// ── Data for the current selection (the app's "Apply filters") ───────────────
-function season() { return SEASONS[S.year]; }
-function views() {
-  const d = season();
-  if (!d._rows) {
-    d._rows = {
-      batters: C.rows(d.batters), pitching: C.rows(d.pitching), pswing: C.rows(d.pitcher_swings),
-      monthly: C.rows(d.monthly), roster: C.rows(d.roster),
-    };
-    const byId = new Map(d._rows.batters.map(b => [b.id, b]));
-    d._rows.rosterFull = d._rows.roster.map(r => Object.assign({}, byId.get(r.id), { Team: r.Team, "wRC+": r["wRC+"] }));
-  }
-  const R = d._rows;
-  const roster = S.wbc === "all" ? null : new Set(COMMON.wbc_rosters[S.wbc]);
-  const dfRaw = S.ptype === "batter" ? R.batters : R.pswing;
-  let df = dfRaw;
-  if (S.side !== "all") df = df.filter(x => x.side === S.side);
-  if (roster) df = df.filter(x => roster.has(x.name));
-  if (S.team !== "all") df = df.filter(x => x.team === S.team);
-  return { d, R, dfRaw, df, roster };
-}
-
-// ── Page ─────────────────────────────────────────────────────────────────────
-async function loadSeason(y) {
+async function show(opt = {}) {
+  const y = S.y;
+  chrome();
   if (!SEASONS[y]) {
-    const r = await fetch(`data/${y}.json`);
-    if (!r.ok) throw new Error(`${y}.json ${r.status}`);
-    SEASONS[y] = await r.json();
+    $("#page").innerHTML = `<p class="muted">${t().loading}</p>`;
+    try { await load(y); } catch (e) { fail(); return; }
+    if (S.y !== y) return; // another season was chosen meanwhile
   }
+  draw(opt);
 }
-function renderControls() {
-  const tt = t();
-  $("#title").textContent = tt.sidebar_title;
-  document.documentElement.lang = S.lang;
-  document.querySelectorAll(".lang button").forEach(b => b.classList.toggle("on", b.dataset.lang === S.lang));
-  const c = $("#controls"); c.innerHTML = "";
-  c.appendChild(selectBox(tt.season, COMMON.years, S.year, async v => {
-    S.year = v; $("#tab").innerHTML = `<p class="muted">${st().loading}</p>`;
-    try { await loadSeason(v); } catch (e) { $("#tab").innerHTML = `<p class="alert err">${st().failed} ${esc(e.message)}</p>`; return; }
-    if (!season().teams_filter.includes(S.team)) S.team = "all";
-    S.slots = null; S.wbcLineup = null; render();
-  }));
-  c.appendChild(selectBox(tt.player_type, ["batter", "pitcher"], S.ptype, v => { S.ptype = v; render(); }));
-  c.appendChild(selectBox(tt.handedness, ["all", "R", "L"], S.side, v => { S.side = v; render(); }, v => (v === "all" ? tt.hand_all : v)));
-  c.appendChild(selectBox(tt.wbc_label, ["all"].concat(Object.keys(COMMON.wbc_rosters)), S.wbc, v => { S.wbc = v; S.monthSel = null; render(); }, v => (v === "all" ? tt.wbc_all : v)));
-  c.appendChild(selectBox(tt.team_label, ["all"].concat(season().teams_filter), S.team, v => { S.team = v; render(); }, v => (v === "all" ? tt.team_all : v)));
-  const rb = h("button", { type: "button", class: "b" }, esc(st().reset));
-  rb.addEventListener("click", () => { const keep = { lang: S.lang, year: S.year, ptype: S.ptype }; resetState(); Object.assign(S, keep); render(); });
-  const rw = h("div", { class: "fld" }, "<span>&nbsp;</span>"); rw.appendChild(rb); c.appendChild(rw);
-  $("#caption").textContent = `${tt.data_caption} · ${st().built(season().built_at.replace("T", " ").replace("Z", ""))}`;
-  $("#guide").innerHTML = "";
-  $("#guide").appendChild(details(tt.guide_title.replace(/\s*←.*$/, ""), md(st().guide)));
-  $("#footer").innerHTML = st().footer;
+function fail() {
+  const p = $("#page"); p.innerHTML = "";
+  p.append(el("p", "alert", esc(t().failed)));
+  const b = el("button", "plain", esc(t().retry)); b.type = "button"; b.onclick = () => location.reload(); p.append(b);
+}
+function chrome() { // header, tabs, footer
+  document.documentElement.lang = lang;
+  document.title = `${t().tabs[S.page]} | ${t().brand}`;
+  $("#brand").textContent = t().brand; $("#tag").textContent = t().tag;
+  document.querySelectorAll(".lang button").forEach(b => { b.classList.toggle("on", b.dataset.lang === lang); b.setAttribute("aria-pressed", String(b.dataset.lang === lang)); });
   const nav = $("#tabs"); nav.innerHTML = "";
-  [1, 2, 3, 4, 5].forEach((k, i) => {
-    const b = h("button", { type: "button", role: "tab", class: S.tab === i ? "on" : "", "aria-selected": String(S.tab === i) }, esc(tt[`tab${k}_name`]));
-    b.addEventListener("click", () => { S.tab = i; render(); });
-    nav.appendChild(b);
+  PAGES.forEach(p => {
+    const a = el("a", p === S.page ? "on" : "", esc(t().tabs[p])); a.href = `#${p}`;
+    if (p === S.page) a.setAttribute("aria-current", "page");
+    a.onclick = e => { e.preventDefault(); go({ page: p }); scrollTo(0, 0); };
+    nav.append(a);
   });
+  $("#footer").innerHTML = `${SEASONS[S.y] ? `${esc(t().built(SEASONS[S.y].built_at.slice(0, 10)))}<br>` : ""}${t().footer}`;
 }
-const INIT = JSON.parse(JSON.stringify(S));
-function resetState() { const lang = S.lang; Object.assign(S, JSON.parse(JSON.stringify(INIT))); S.lang = lang; }
-
-function render() {
-  renderControls();
-  const v = views(), tt = t();
-  const badges = [];
-  if (S.side !== "all") badges.push(`✋ ${S.side}`);
-  if (S.wbc !== "all") badges.push(`🌍 ${S.wbc}`);
-  if (S.team !== "all") badges.push(`🏟️ ${S.team}`);
-  $("#badge").innerHTML = badges.length ? md(`${tt.filter_label} ${badges.join(" · ")} — **${v.df.length} ${tt.players}**`) : "";
-  $("#badge").className = badges.length ? "alert info" : "";
-  const el = $("#tab"); el.innerHTML = "";
-  [tabLeaderboard, tabCompare, tabWbc, tabTeams, tabMonthly][S.tab](el, v);
+let resizers = [];
+function draw(opt = {}) {
+  hideTip();
+  const keep = opt.focus, open = [...document.querySelectorAll("#page details[open][data-k]")].map(d => d.dataset.k), sameP = $("#page").dataset.p === S.page;
+  resizers = [];
+  chrome();
+  const p = $("#page"); p.innerHTML = ""; p.dataset.p = S.page;
+  ({ rank: pageRank, compare: pageCompare, team: pageTeam, wbc: pageWbc })[S.page](p);
+  if (sameP) open.forEach(k => { const d = p.querySelector(`details[data-k="${CSS.escape(k)}"]`); if (d) d.open = true; });
+  if (keep) { const f = p.querySelector(keep); if (f) f.focus({ preventScroll: true }); }
+}
+function chart(parent, fn) { // a chart that is drawn again when the width changes
+  const d = el("div", "chart"); parent.append(d); let w = 0;
+  const run = () => { if (d.clientWidth && d.clientWidth !== w) { w = d.clientWidth; fn(d); } };
+  resizers.push(run); run(); return d;
 }
 
-// ── Tab 1: Leaderboard ───────────────────────────────────────────────────────
-function tabLeaderboard(el, v) {
-  const tt = t();
-  if (S.ptype === "pitcher") {
-    el.appendChild(glossary(["term_era", "term_fip", "term_k9", "term_bb9"]));
-    el.appendChild(caption(tt.pitcher_leaderboard_note));
-    let dp = v.R.pitching;
-    if (S.team !== "all") dp = dp.filter(p => p.Team === S.team);
-    if (v.roster) dp = dp.filter(p => v.roster.has(p.name_lf));
-    if (!dp.length) { el.appendChild(info("warn", tt.no_players)); return; }
-    const m = S.pMetric, lib = LOWER_BETTER[m];
-    el.appendChild(selectBox(tt.metric, P_KEYS, m, x => { S.pMetric = x; render(); }, x => COMMON.pitching_metrics[x]));
-    const nMax = Math.min(50, dp.length);
-    let n = nMax;
-    if (nMax >= 5) {
-      n = S.pTop === null ? Math.min(20, nMax) : Math.min(S.pTop, nMax);
-      el.appendChild(slider(tt.top_n, 5, nMax, 5, n, x => { S.pTop = x; render(); }));
+// ── Pieces ───────────────────────────────────────────────────────────────────
+let uid = 0;
+function seg(label, opts, val, on, cls = "seg") {
+  const w = el("div", cls); w.setAttribute("role", "group"); w.setAttribute("aria-label", label); const id = `s${label}`;
+  opts.forEach(([v, lab]) => {
+    const b = el("button", String(v) === String(val) ? "on" : "", esc(lab)); b.type = "button"; b.dataset.f = `${id}|${v}`;
+    b.setAttribute("aria-pressed", String(String(v) === String(val)));
+    b.onclick = () => on(v, { focus: `[data-f="${CSS.escape(b.dataset.f)}"]` }); w.append(b);
+  });
+  return w;
+}
+function sel(label, opts, val, on, bare) {
+  const s = el("select"); s.id = `f${++uid}`; s.dataset.f = `sel|${label}`;
+  opts.forEach(([v, lab]) => { const o = el("option", "", esc(lab)); o.value = v; o.selected = String(v) === String(val); s.append(o); });
+  s.onchange = () => on(s.value, { focus: `[data-f="${CSS.escape(s.dataset.f)}"]` });
+  if (bare) { s.setAttribute("aria-label", label); return s; }
+  const w = el("label", "fld", `<span>${esc(label)}</span>`); w.append(s); return w;
+}
+const season = () => seg(t().season, COMMON.years.map(y => [y, ja() ? `${y}年` : y]), S.y, (y, o) => go({ y: Number(y) }, o));
+const kinds = () => seg(t().kind, [["bat", t().batter], ["pit", t().pitcher]], S.k, (k, o) => go({ k, m: k === "pit" ? "ERA" : "avg_bat_speed", o: "0", f: "" }, o));
+const metric = (ms, val, on) => seg(t().metric, ms.map(m => [m, t().m[m].n]), val, on, "chips");
+function finder(label, ph, players, on) { // type a name (Latin without accents, or Japanese), pick with keys or pointer
+  const w = el("div", "find"), i = el("input"), l = el("div", "list"); i.type = "text"; i.placeholder = ph; i.autocomplete = "off"; i.dataset.f = "find";
+  i.setAttribute("aria-label", label); i.setAttribute("role", "combobox"); i.setAttribute("aria-expanded", "false"); l.hidden = true; w.append(i, l);
+  const items = players.map(p => { const n = p.Name || C.normalizeName(p.name); return { p, key: C.fold(`${n} ${p.name || p.name_lf} ${PLAYER_JA[p.id] || ""}`) }; });
+  let cur = 0;
+  const pick = p => { l.hidden = true; on(p, { focus: "[data-f=find]" }); };
+  const upd = () => {
+    const q = C.fold(i.value.trim()); l.innerHTML = ""; cur = 0;
+    if (!q) { l.hidden = true; i.setAttribute("aria-expanded", "false"); return; }
+    const hit = items.filter(x => q.split(/\s+/).every(s => x.key.includes(s))).slice(0, 30);
+    if (!hit.length) l.append(el("p", "", esc(t().none)));
+    hit.forEach((x, k) => { const b = el("button", k ? "" : "cur", `${esc(pname(x.p))}<small>${esc(tname(x.p.team))}</small>`); b.type = "button"; b.tabIndex = -1;
+      b.onpointerdown = e => e.preventDefault(); b.onclick = () => pick(x.p); b._p = x.p; l.append(b); });
+    l.hidden = false; i.setAttribute("aria-expanded", "true");
+  };
+  i.oninput = upd; i.onfocus = upd; i.onblur = () => { l.hidden = true; };
+  i.onkeydown = e => {
+    const bs = [...l.querySelectorAll("button")];
+    if (e.key === "Escape") { l.hidden = true; return; }
+    if (l.hidden || !bs.length || e.isComposing) return;
+    if (e.key === "Enter") { e.preventDefault(); pick(bs[cur]._p); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); bs[cur].classList.remove("cur"); cur = (cur + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length; bs[cur].classList.add("cur"); bs[cur].scrollIntoView({ block: "nearest" }); }
+  };
+  return w;
+}
+function details(key, title, open) { const d = el("details"), b = el("div", "dbody"); d.dataset.k = key; d.open = !!open; d.append(el("summary", "", esc(title)), b); return [d, b]; }
+function headline(pre, name, sub, body) { return el("div", "head", `<p>${esc(pre)}</p><h1>${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</h1><p class="big">${body}</p>`); }
+const note = s => el("p", "note", esc(s));
+const placeText = (st, m) => (NEUTRAL.has(m) ? t().rankOfN : t().rankOf)(st.rank, st.of);
+function table(cols, rows, cls) { // cols: [text, left?]; rows: [[html...], class]
+  return el("div", "tw", `<table class="${cls || ""}"><thead><tr>${cols.map(c => `<th${c[1] ? " class='l'" : ""}>${c[0]}</th>`).join("")}</tr></thead><tbody>${rows.map(([r, k]) => `<tr class="${k || ""}">${r.map((x, i) => `<td${cols[i][1] ? " class='l'" : ""}>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
+}
+
+// ── Rankings ─────────────────────────────────────────────────────────────────
+function pageRank(p) {
+  const d = D(), K = kind(), m = S.m, x = t(), base = pool(K), avg = C.mean(base.map(q => q[m]));
+  const flip = S.o === "1", small = NEUTRAL.has(m) ? flip : LOW_GOOD.has(m) !== flip;
+  let list = base;
+  if (!K.pit && S.hand) list = list.filter(q => q.side === S.hand);
+  if (S.t) list = list.filter(q => q.team === S.t);
+  if (S.c) { const ids = new Set(d.wbc.ids[S.c][K.pit ? "pit" : "bat"]); list = list.filter(q => ids.has(q.id)); }
+  const scope = [!K.pit && S.hand ? x[S.hand] : "", S.t ? tname(S.t) : "", S.c ? cplain(S.c) : ""].filter(Boolean);
+  const top = C.topN(list, m, S.n, small);
+  const bar = el("div", "bar"); bar.append(season(), kinds()); p.append(bar);
+  if (top.length) {
+    const b = top[0];
+    p.append(headline(`${x.headIn(S.y, scope.join(ja() ? "・" : ", "))}${ja() ? x.head[m][flip ? 1 : 0] : x.head[m][flip ? 1 : 0].replace(/^The/, "the").replace(/^(Most|Least)/, s => s.toLowerCase())}`, pname(b), tname(b.team),
+      `<b>${esc(num(m, b[m], true))}</b>${m === "avg_bat_speed" ? esc(x.kmh(b[m])) : ""}${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b[m] - avg)))}`));
+  }
+  p.append(metric(K.ms, m, (v, o) => go({ m: v, o: "0" }, o)), note(x.m[m].d));
+  // filters
+  const on = scope.concat(K.min !== DEF[K.pit ? "minp" : "minb"] ? [x.over(K.min, K.pit)] : []);
+  const [fd, fb] = details("filters", on.length ? `${x.filtersOn}${ja() ? "：" : " "}${on.join(ja() ? "・" : ", ")}` : x.filters);
+  const row = el("div", "bar filters");
+  const any = [["", x.all]];
+  row.append(sel(x.team, any.concat(d.teams_filter.map(a => [a, tname(a)]).sort((a, b) => a[1].localeCompare(b[1], lang))), S.t, (v, o) => go({ t: v }, o)));
+  if (!K.pit) row.append(sel(x.hand, any.concat([["R", x.R], ["L", x.L]]), S.hand, (v, o) => go({ hand: v }, o)));
+  row.append(sel(x.country, any.concat(COMMON.countries.filter(c => d.wbc.ids[c][K.pit ? "pit" : "bat"].length).map(c => [c, cname(c)])), S.c, (v, o) => go({ c: v }, o)),
+    sel(K.pit ? x.minIp : x.minSw, MIN[S.k].map(n => [n, x.over(n, K.pit)]), K.min, (v, o) => go({ [K.pit ? "minp" : "minb"]: Number(v) }, o)),
+    sel(x.show, SHOW.map(n => [n, x.people(n)]), S.n, (v, o) => go({ n: Number(v) }, o)));
+  fb.append(row);
+  if (on.length) { const b = el("button", "linkb", esc(x.reset)); b.type = "button"; b.onclick = () => go({ t: "", hand: "", c: "", minb: DEF.minb, minp: DEF.minp }); fb.append(b); }
+  p.append(fd);
+  const tools = el("div", "bar");
+  tools.append(seg(x.order, (NEUTRAL.has(m) ? x.orderB : x.orderM[m] || x.orderG).map((s, i) => [i, s]), S.o, (v, o) => go({ o: String(v) }, o)),
+    finder(x.find, x.findPh, K.all, (q, o) => go({ f: String(q.id) }, o)));
+  const found = K.all.find(q => String(q.id) === S.f);
+  if (found) { const b = el("button", "linkb", `${esc(pname(found))}：${esc(x.clear)}`.replace("：", ja() ? "を" : ": ")); b.type = "button"; b.onclick = () => go({ f: "" }); tools.append(b); }
+  p.append(tools);
+  if (!top.length) { p.append(el("p", "alert", esc(x.nobody))); if (!found) return; }
+  const line = q => { const st = C.standing(list, q, m, small);
+    return { id: q.id, rank: st ? st.rank : "", label: pname(q), sub: tname(q.team), value: q[m], text: num(m, q[m]), on: found && q.id === found.id,
+      tip: `${pname(q)}\n${x.m[m].n} ${num(m, q[m], true)}（${x.avg}${ja() ? "との差" : " diff."} ${diff(m, q[m] - avg)}）\n${amount(K, q)}` }; };
+  const rows = top.map(line), extra = found && C.ok(found[m]) && !top.includes(found);
+  if (extra) rows.push(line(found));
+  const lp = el("div"); p.append(lp);
+  const pick = id => { const key = K.pit ? "p" : "b", cur = picked(K).filter(i => i !== id); go({ page: "compare", [key]: [id].concat(cur).slice(0, 6).join(".") }); scrollTo(0, 0); };
+  G.lollipop(lp, { rows, avg, avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: pick });
+  if (extra && top.length) { const r = lp.querySelectorAll("button.lp-row"); r[r.length - 1].before(el("div", "lp-sep")); }
+  p.append(note(`${x.avgNote(base.length, K.min, K.pit)}${ja() ? "" : " "}${x.tapHint}`));
+  if (extra && found[K.amt] < K.min) p.append(note(`${pname(found)}: ${amount(K, found)}${ja() ? "。" : ". "}${x.below}`));
+  const [td, tb] = details("table", x.table);
+  tb.append(table([[esc(x.rank)], [esc(x.player), 1], [esc(x.team), 1]].concat(K.ms.map(k => [esc(x.m[k].s)]), [[esc(K.pit ? x.minIp : x.minSw)]]),
+    top.map(q => [[C.standing(list, q, m, small).rank, esc(pname(q)), esc(tname(q.team))].concat(K.ms.map(k => esc(num(k, q[k]))), [K.pit ? q.IP.toFixed(1) : q.competitive_swings])])));
+  p.append(td);
+}
+
+// ── Compare players ──────────────────────────────────────────────────────────
+function picked(K) { // ids chosen for this kind; the first view shows a few well-known players
+  const s = S[K.pit ? "p" : "b"];
+  if (s === "-") return [];
+  if (s) return s.split(".").map(Number).filter(Boolean).slice(0, 6);
+  return FIRST[S.k].filter(i => K.all.some(q => q.id === i));
+}
+function pageCompare(p) {
+  const d = D(), K = kind(), x = t(), ids = picked(K), key = K.pit ? "p" : "b", set = (a, o) => go({ [key]: a.join(".") || "-" }, o);
+  const got = ids.map((i, n) => ({ id: i, color: COLORS[n], q: K.all.find(z => z.id === i) })), have = got.filter(g => g.q);
+  const bar = el("div", "bar"); bar.append(season(), kinds());
+  p.append(bar, el("div", "head", `<h1>${esc(x.cmpTitle)}</h1>`));
+  const pk = el("div", "picked");
+  const nm = g => (g.q ? pname(g.q) : other(g.id, K.pit));
+  got.forEach(g => { const s = el("span", "pill", `<i class="sw" style="background:${g.color}"></i>${esc(nm(g))}`), b = el("button", "", "×"); b.type = "button"; b.setAttribute("aria-label", `${x.remove} ${nm(g)}`); b.onclick = () => set(ids.filter(i => i !== g.id)); s.append(b); pk.append(s); });
+  p.append(pk);
+  if (ids.length < 6) p.append(finder(x.cmpAdd, `${x.cmpAdd}`, K.all.filter(q => !ids.includes(q.id)), (q, o) => set(ids.concat([q.id]), o))); else p.append(note(x.cmpFull));
+  const miss = got.filter(g => !g.q);
+  if (miss.length) p.append(el("p", "alert", esc(x.missing(S.y) + miss.map(nm).join(ja() ? "、" : ", "))));
+  if (!have.length) { p.append(el("p", "alert", esc(x.cmpEmpty))); return; }
+  const base = pool(K);
+  p.append(note(x.cmpNote(base.length, K.min, K.pit)));
+  const cards = el("div", "cards"); p.append(cards);
+  K.ms.forEach(m => {
+    const c = el("section", "card", `<h3>${esc(x.m[m].n)}</h3><p class="note">${esc(x.m[m].d)}</p>`), avg = C.mean(base.map(q => q[m])); cards.append(c);
+    const small = LOW_GOOD.has(m), ok = have.filter(g => C.ok(g.q[m])).sort((a, b) => (small ? 1 : -1) * (a.q[m] - b.q[m]));
+    const rk = g => placeText(C.standing(base, g.q, m, small), m);
+    chart(c, e => G.strip(e, { all: base.map(q => q[m]).filter(C.ok), avg, avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, label: x.m[m].n,
+      marks: ok.map(g => ({ value: g.q[m], color: g.color, tip: `${pname(g.q)}\n${num(m, g.q[m], true)}\n${rk(g)}` })) }));
+    c.append(el("div", "st-rows", ok.map(g => `<div><i class="sw" style="background:${g.color}"></i><span>${esc(pname(g.q))}</span><b>${esc(num(m, g.q[m]))}</b><span>${esc(rk(g))}</span></div>`).join("")));
+  });
+  const under = have.filter(g => g.q[K.amt] < K.min);
+  if (under.length) p.append(note(`${under.map(g => `${pname(g.q)}: ${amount(K, g.q)}`).join(ja() ? "、" : ", ")}${ja() ? "。" : ". "}${x.below}`));
+  if (K.pit) return;
+  p.append(el("h2", "", esc(x.monthly)));
+  const months = d.monthly_avg.map(r => r[0]);
+  p.append(el("div", "legend", have.map(g => `<span><i class="sw" style="background:${g.color}"></i>${esc(pname(g.q))}</span>`).join("") + `<span><i class="sw line"></i>${esc(x.avg)}</span>`));
+  const series = have.map(g => { const by = new Map(d.month.filter(r => r.id === g.id).map(r => [r.month, r.avg_bat_speed])), v = months.map(k => (by.has(k) ? by.get(k) : null));
+    return { name: pname(g.q), color: g.color, values: v, tips: v.map((z, i) => `${pname(g.q)} ${x.month(months[i])}\n${num("avg_bat_speed", z, true)}`) }; });
+  chart(p, e => G.lines(e, { months, avg: d.monthly_avg.map(r => r[1]), series, monthText: x.month, label: x.monthly }));
+  p.append(note(x.monthlyNote));
+}
+function other(id, pit) { // the name of a player who has no row this season, from a season already loaded
+  for (const d of Object.values(SEASONS)) { const r = C.rows(pit ? d.pitching : d.batters).find(q => q.id === id); if (r) return pname(r); }
+  return (ja() && PLAYER_JA[id]) || `ID ${id}`;
+}
+
+// ── Teams ────────────────────────────────────────────────────────────────────
+let teamSort = ["overall_score", -1];
+function pageTeam(p) {
+  const d = D(), x = t();
+  const bar = el("div", "bar"); bar.append(season(), seg(x.teamTitle, [["all", x.teamAll], ["build", x.teamBuild]], S.v, (v, o) => go({ v }, o))); p.append(bar);
+  if (S.v === "build") { buildTeam(p, d, x); return; }
+  const m = BAT.includes(S.m) ? S.m : "avg_bat_speed", avg = d.roster_avg[m];
+  const ts = C.stableSortBy(d.teams, r => -r.values[m]), b = ts[0];
+  p.append(headline(x.teamHead(S.y, m), tname(b.team), "", `<b>${esc(num(m, b.values[m], true))}</b>${m === "avg_bat_speed" ? esc(x.kmh(b.values[m])) : ""}${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b.values[m] - avg)))}`));
+  p.append(metric(BAT, m, (v, o) => go({ m: v, k: "bat" }, o)), note(x.m[m].d));
+  const lp = el("div"); p.append(lp);
+  G.lollipop(lp, { cls: "team", avg, avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: id => go({ v: "build", tm: ts[id].team, ls: "" }).then(() => scrollTo(0, 0)),
+    rows: ts.map((r, i) => ({ id: i, rank: i + 1, label: tname(r.team), value: r.values[m], text: num(m, r.values[m]), tip: `${tname(r.team)}\n${num(m, r.values[m], true)}\n${x.avg}${ja() ? "との差" : " diff."} ${diff(m, r.values[m] - avg)}` })) });
+  p.append(note(x.teamNote));
+  p.append(el("h2", "", esc(x.scTitle)), note(x.scNote));
+  const both = d.teams.filter(r => C.ok(r.pit_score));
+  chart(p, e => G.scatter(e, { xl: x.bat, yl: x.pit, label: x.scTitle, pts: both.map(r => ({ x: r.bat_score, y: r.pit_score, label: tname(r.team), tip: `${tname(r.team)}\n${x.bat} ${r.bat_score.toFixed(1)}  ${x.pit} ${r.pit_score.toFixed(1)}` })) }));
+  p.append(note(x.score), el("h2", "", esc(x.teamTable)), note(x.sortHint));
+  const cols = [["overall_score", x.overall, r => r.overall_score, 1], ["bat_score", x.bat, r => r.bat_score, 1], ["pit_score", x.pit, r => r.pit_score, 1]]
+    .concat(BAT.map(k => [k, x.m[k].s, r => r.values[k], k]), [["era", x.m.ERA.n, r => r.era, "ERA"], ["fip", "FIP", r => r.fip, "FIP"], ["k9", x.m["K/9"].n, r => r.k9, "K/9"], ["bb9", x.m["BB/9"].n, r => r.bb9, "BB/9"]]);
+  const box = el("div"); p.append(box);
+  const tab = () => {
+    const c = cols.find(q => q[0] === teamSort[0]), rs = C.stableSortBy(d.teams, r => (C.ok(c[2](r)) ? teamSort[1] * c[2](r) : Infinity));
+    box.innerHTML = "";
+    const w = table([[esc(x.team), 1]].concat(cols.map(q => [`<button type="button" data-c="${q[0]}">${esc(q[1])}${q[0] === c[0] ? (teamSort[1] < 0 ? " ▼" : " ▲") : ""}</button>`])),
+      rs.map(r => [[esc(tname(r.team))].concat(cols.map(q => { const v = q[2](r); return C.ok(v) ? esc(typeof q[3] === "string" ? num(q[3], v) : v.toFixed(q[3])) : x.dash; }))]));
+    box.append(w);
+    w.querySelectorAll("th button").forEach(b2 => { const k = b2.dataset.c; if (k === c[0]) b2.parentNode.setAttribute("aria-sort", teamSort[1] < 0 ? "descending" : "ascending");
+      b2.onclick = () => { teamSort = k === c[0] ? [k, -teamSort[1]] : [k, ["era", "fip", "bb9"].includes(k) ? 1 : -1]; const sx = w.scrollLeft; tab(); box.firstChild.scrollLeft = sx; $(`[data-c="${k}"]`, box).focus({ preventScroll: true }); }; });
+  };
+  tab();
+}
+function buildTeam(p, d, x) {
+  const teams = Object.keys(d.team_order).sort((a, b) => tname(a).localeCompare(tname(b), lang));
+  const tm = teams.includes(S.tm) ? S.tm : teams.includes("LAD") ? "LAD" : teams[0];
+  const byId = new Map(d.full.map(r => [r.id, r])), players = d.team_order[tm].map(i => byId.get(i));
+  const def = C.lineupDefaults(players.map(q => q.name), COMMON.lineups[COMMON.lineup_key[tm] || tm] || {});
+  const first = C.POSITIONS.map(o => players.find(q => q.name === def[o]).id);
+  const saved = S.ls.split(".").map(Number), slots = saved.length === 9 && saved.every(i => players.some(q => q.id === i)) ? saved : first;
+  p.append(el("div", "head", `<h1>${esc(x.buildHead(tname(tm)))}</h1>`), sel(x.pickTeam, teams.map(a => [a, tname(a)]), tm, (v, o) => go({ tm: v, ls: "" }, o)), note(x.buildNote));
+  const uniq = [...new Set(slots)].map(i => byId.get(i)), dup = [...new Set(slots.filter((i, n) => slots.indexOf(i) !== n))];
+  if (dup.length) p.append(el("p", "alert", esc(x.dup(dup.map(i => pname(byId.get(i))).join(ja() ? "、" : ", ")))));
+  const mean = Object.fromEntries(BAT.map(m => [m, C.mean(uniq.map(q => q[m]))]));
+  const w = table([[esc(x.pos), 1], [esc(x.player), 1]].concat(BAT.map(m => [esc(x.m[m].s)])),
+    C.POSITIONS.map((o, i) => [[o, `<span data-s="${i}"></span>`].concat(BAT.map(m => esc(num(m, byId.get(slots[i])[m]))))]).concat([
+      [["", esc(x.lineupAvg(uniq.length))].concat(BAT.map(m => { const z = mean[m] - d.roster_avg[m]; return `${esc(num(m, mean[m]))}<span class="d ${z >= 0 ? "up" : "dn"}">${esc(diff(m, z).replace(/\smph|ポイント|\spoints/, ""))}</span>`; })), "sum"],
+      [["", esc(x.league)].concat(BAT.map(m => esc(num(m, d.roster_avg[m])))), "ref"]]));
+  const opts = players.map(q => [q.id, pname(q)]);
+  w.querySelectorAll("[data-s]").forEach(s => { const i = Number(s.dataset.s); s.replaceWith(sel(C.POSITIONS[i], opts, slots[i], (v, o) => { const n = slots.slice(); n[i] = Number(v); go({ tm, ls: n.join(".") }, Object.assign({ replace: true }, o)); }, true)); });
+  w.classList.add("build"); p.append(w);
+  if (slots.join() !== first.join()) { const b = el("button", "linkb", esc(x.back)); b.type = "button"; b.onclick = () => go({ ls: "" }); p.append(b); }
+  BAT.forEach(m => p.append(note(`${x.m[m].s === x.m[m].n ? x.m[m].n : `${x.m[m].s}（${x.m[m].n}）`.replace("（", ja() ? "（" : " (").replace("）", ja() ? "）" : ")")}${ja() ? "：" : ": "}${x.m[m].d}`)));
+}
+
+// ── WBC nations ──────────────────────────────────────────────────────────────
+function pageWbc(p) {
+  const d = D(), x = t(), ids = d.wbc.ids;
+  const [oc, os] = S.w.split("~"), own = COMMON.countries.includes(oc) && os ? os.split(".").map(Number).filter(i => ids[oc].bat.includes(i)).slice(0, 9) : [];
+  const W = C.wbcTables(d.bat, d.pit, ids, own.length ? { [oc]: own } : null);
+  const base = own.length ? C.wbcTables(d.bat, d.pit, ids, null) : W; // who is ranked depends on the full roster, not on the hand-picked nine
+  const okC = new Set(base.full.filter(C.enough).map(r => r.country));
+  const main = W.full.filter(r => okC.has(r.country)), few = C.stableSortBy(W.full.filter(r => !okC.has(r.country)), r => -(r.n_batters + r.n_pitchers));
+  const bar = el("div", "bar"); bar.append(season()); p.append(bar);
+  const f1 = v => (C.ok(v) ? v.toFixed(1) : x.dash);
+  const sub = r => `${x.bat} ${f1(r.batting_score)}${ja() ? "　" : ", "}${x.pit} ${f1(r.pitching_score)}`;
+  p.append(headline(x.wbcHead(S.y), cname(main[0].country), "", `<b>${f1(main[0].overall_score)}</b>${ja() ? "（" : " ("}${esc(sub(main[0]))}${ja() ? "）" : ")"}<br>${esc(x.wbcSub(main.length))}`), note(x.wbcNote(S.y)));
+  const nation = (r, i) => {
+    const c = r.country, mine = own.length && oc === c, e = el("details", "nation"); e.dataset.k = `n${c}`;
+    e.innerHTML = `<summary><span class="muted">${i === null ? "" : esc(x.places(i + 1))}</span><span>${esc(cname(c))}<small>${esc(sub(r))}<br>${esc(x.nb)} ${r.n_batters}${ja() ? "人・" : ", "}${esc(x.np)} ${r.n_pitchers}${ja() ? "人" : ""}</small></span><b>${C.ok(r.pitching_score) ? f1(r.overall_score) : x.dash}</b></summary>`;
+    const b = el("div", "dbody"); e.append(b);
+    const list = a => a.map(q => esc(pname(q))).join(ja() ? "、" : ", ") || x.dash;
+    b.innerHTML = `<p><b>${esc(x.batters)}</b> ${list(W.cb[c])}</p><p><b>${esc(x.pitchers)}</b> ${list(W.cp[c])}</p>`;
+    if (ids[c].bat.length > 1) {
+      b.append(el("p", "", `<b>${esc(x.wbcPick)}</b>`), note(x.wbcPickNote));
+      const g = el("div", "chk"), cur = mine ? own : [];
+      base.cb[c].forEach(q => { const l = el("label", "", `<input type="checkbox" data-f="k${q.id}"${cur.includes(q.id) ? " checked" : ""}${cur.length >= 9 && !cur.includes(q.id) ? " disabled" : ""}> ${esc(pname(q))}`);
+        l.firstChild.onchange = ev => { const n = ev.target.checked ? cur.concat([q.id]) : cur.filter(z => z !== q.id); go({ w: n.length ? `${c}~${n.join(".")}` : "" }, { replace: true, focus: `[data-f="k${q.id}"]` }); }; g.append(l); });
+      b.append(g);
+      if (mine) { const r2 = el("button", "linkb", esc(x.wbcReset)); r2.type = "button"; r2.onclick = () => go({ w: "" }); b.append(r2); }
     }
-    const top = C.topN(dp, m, n, lib).reverse(); // ascending for barh: best at the top
-    const avg = C.mean(v.R.pitching.map(p => p[m]));
-    const vals = top.map(p => p[m]);
-    const mn = Math.min(...vals), mx = Math.max(...vals), pad = (mx - mn) * 0.15 + 0.1;
-    const [w, p] = chartBox(`Top ${top.length} — ${COMMON.pitching_metrics[m]} (${S.year})`);
-    el.appendChild(w);
-    hbar(p, { labels: top.map(x => x.Name), values: vals, text: vals.map(x => f(x, 2)),
-      colors: vals.map(x => ((lib ? x <= avg : x >= avg) ? RED : BLUE)), avg, avgLabel: `${tt.league_avg}: ${f(avg, 2)}`,
-      xrange: [mn - pad * 0.3, mx + pad] });
-    el.appendChild(caption(lib ? tt.color_pitcher_lower : tt.color_pitcher_higher));
-    const best = top[top.length - 1];
-    el.appendChild(metrics([[tt.filtered, String(dp.length)], [tt.league_avg, f(avg, 2)], ["#1", best.Name, f(best[m], 2)],
-      [tt.filter_avg, f(C.mean(dp.map(x => x[m])), 2)]]));
-    return;
-  }
-  if (!v.df.length) { el.appendChild(info("warn", tt.no_players)); return; }
-  el.appendChild(glossary(["term_bat_speed", "term_attack_angle", "term_ideal_aa", "term_swing_tilt"]));
-  const m = S.lbMetric;
-  el.appendChild(selectBox(tt.metric, BAT_KEYS, m, x => { S.lbMetric = x; render(); }, x => COMMON.batting_metrics[x]));
-  const nMax = Math.min(50, v.df.length);
-  let n = nMax;
-  if (nMax >= 5) {
-    n = S.lbTop === null ? Math.min(20, nMax) : Math.min(S.lbTop, nMax);
-    el.appendChild(slider(tt.top_n, 5, nMax, 5, n, x => { S.lbTop = x; render(); }));
-  }
-  const top = C.topN(v.df, m, n, false).reverse();
-  const avg = C.mean(v.dfRaw.map(x => x[m]));
-  const vals = top.map(x => x[m]);
-  const mn = Math.min(...vals), mx = Math.max(...vals), pad = (mx - mn) * 0.15 + 0.5;
-  let title = `Top ${top.length} — ${COMMON.batting_metrics[m]} (${S.year})`;
-  if (S.wbc !== "all") title += `  [${C.afterFirstSpace(S.wbc)}]`;
-  const [w, p] = chartBox(title);
-  el.appendChild(w);
-  hbar(p, { labels: top.map(x => x.name), values: vals, text: vals.map(x => f(x, 1)),
-    colors: vals.map(x => (x >= avg ? RED : BLUE)), avg, avgLabel: `${tt.league_avg}: ${f(avg, 1)}`, xrange: [mn - pad * 0.3, mx + pad] });
-  el.appendChild(caption(tt.color_vs_avg));
-  if (m === "ideal_attack_angle_rate") el.appendChild(caption(tt.cap_ideal_aa));
-  const best = top[top.length - 1];
-  el.appendChild(metrics([[tt.filtered, String(v.df.length)], [tt.league_avg, f(avg, 2)], ["#1", best.name, f(best[m], 2)],
-    [tt.filter_avg, f(C.mean(v.df.map(x => x[m])), 2)]]));
+    return e;
+  };
+  const cols = (rs, rank) => { const g = el("div", "nations"), h = Math.ceil(rs.length / 2), a = el("div"), b = el("div"); rs.forEach((r, i) => (i < h ? a : b).append(nation(r, rank ? i : null))); g.append(a, b); return g; };
+  p.append(cols(main, true), note(x.score));
+  p.append(el("h2", "", esc(x.scTitle)), note(x.scNote));
+  chart(p, e => G.scatter(e, { xl: x.bat, yl: x.pit, label: x.scTitle, pts: main.map(r => ({ x: r.batting_score, y: r.pitching_score, label: cplain(r.country), tip: `${cplain(r.country)}\n${sub(r)}` })) }));
+  if (few.length) p.append(el("h2", "", esc(x.wbcFew)), note(x.wbcFewNote), cols(few, false));
+  const none = COMMON.countries.filter(c => !ids[c].bat.length);
+  if (none.length) p.append(note(x.wbcNone + none.map(cplain).join(ja() ? "、" : ", ")));
 }
 
-// ── Tab 2: Player Comparison ─────────────────────────────────────────────────
-function tabCompare(el, v) {
-  const tt = t();
-  const pitcher = S.ptype === "pitcher";
-  if (!pitcher && !v.df.length) { el.appendChild(info("warn", tt.no_players)); return; }
-  el.appendChild(glossary(pitcher ? ["term_era", "term_fip", "term_k9", "term_bb9"] : ["term_bat_speed", "term_attack_angle", "term_ideal_aa", "term_swing_tilt"]));
-  const all = pitcher ? v.R.pitching : v.dfRaw;          // normalisation and league average
-  const pool = pitcher ? v.R.pitching : v.df;            // selectable players
-  const key = pitcher ? "Name" : "name";
-  const options = C.pySort(pool.map(x => x[key]));
-  const selKey = pitcher ? "pCmpSel" : "cmpSel";
-  S[selKey] = S[selKey].filter(x => options.includes(x));
-  const sel = S[selKey];
-  el.appendChild(multiSelect(tt.select_players, options, sel, 6, x => { S[selKey] = x; render(); }, { placeholder: tt.search_placeholder, dots: true }));
-  if (!sel.length) { el.appendChild(info("warn", tt.select_one)); return; }
-  const ms = pitcher ? P_KEYS : BAT_KEYS;
-  const labels = ms.map(m => (pitcher ? COMMON.pitching_metrics : COMMON.batting_metrics)[m]);
-  const inv = pitcher ? [true, true, false, true] : [false, false, false, false];
-  const byName = new Map(); pool.forEach(x => { if (!byName.has(x[key])) byName.set(x[key], x); });
-  const rng = ms.map(m => { const [mn, mx] = C.minmax(all.map(x => x[m])); return [mn, (mx - mn) || 1]; });
-  const series = [];
-  sel.forEach((name, i) => {
-    const row = byName.get(name); if (!row) return;
-    series.push({ name, color: PALETTE[i], r: ms.map((m, j) => { const z = (row[m] - rng[j][0]) / rng[j][1]; return inv[j] ? 1 - z : z; }) });
-  });
-  const [w, p] = chartBox(pitcher ? tt.radar_title_pitcher : tt.radar_title);
-  el.appendChild(w);
-  radar(p, { theta: labels.map(l => l.split(" ")[0]), series });
-  el.appendChild(caption(pitcher ? tt.pitcher_compare_note : tt.cap_radar_note));
-  el.appendChild(h("h4", { class: "sub" }, esc(`Metric Comparison  (${tt.bar_subtitle})`)));
-  const grid = h("div", { class: "grid4" }); el.appendChild(grid);
-  ms.forEach((m, j) => {
-    const [cw, cp] = chartBox(labels[j]); grid.appendChild(cw);
-    vbars(cp, { labels: sel.map(n => (pitcher ? n.split(" ").slice(-1)[0] : n.split(",")[0])), full: sel,
-      values: sel.map(n => (byName.has(n) ? byName.get(n)[m] : NaN)), colors: sel.map((_, i) => PALETTE[i]),
-      avg: C.mean(all.map(x => x[m])), dec: pitcher ? 2 : 1, padAdd: pitcher ? 0.1 : 0.5 });
-  });
-  el.appendChild(caption(tt.cap_bar_note));
-}
-
-// ── Tab 3: WBC Country Strength ──────────────────────────────────────────────
-function tabWbc(el, v) {
-  const tt = t(), d = v.d, R = v.R;
-  el.appendChild(h("h2", {}, esc(tt.wbc_subheader)));
-  el.appendChild(caption(tt.wbc_caption));
-  el.appendChild(glossary([st().batting_metrics, "term_bat_speed", "term_attack_angle", "term_ideal_aa",
-    st().pitching_metrics, "term_era", "term_fip", "term_k9", "term_bb9"]));
-  el.appendChild(radio(tt.mode, [["auto", tt.auto_mode], ["manual", tt.manual_mode]], S.wbcMode, x => { S.wbcMode = x; render(); }));
-  let W = { full: d.wbc.full, bat: d.wbc.bat, pit: d.wbc.pit };   // precomputed (site_build, bat_core)
-  const rosters = COMMON.wbc_rosters;
-  const base = C.wbcTables(R.batters, R.pitching, rosters, null); // per-country player lists for radars
-  let cb = base.cb;
-  if (S.wbcMode === "manual") {
-    const countries = Object.keys(rosters).filter(c => base.cb[c].length);
-    if (!countries.includes(S.wbcCountry)) { S.wbcCountry = countries[0]; S.wbcLineup = null; }
-    el.appendChild(h("hr"));
-    el.appendChild(selectBox(tt.select_country, countries, S.wbcCountry, x => { S.wbcCountry = x; S.wbcLineup = null; render(); }));
-    const avail = C.pySort(base.cb[S.wbcCountry].map(x => x.name));
-    if (S.wbcLineup === null) S.wbcLineup = avail.slice(0, Math.min(9, avail.length));
-    S.wbcLineup = S.wbcLineup.filter(x => avail.includes(x));
-    el.appendChild(multiSelect(C.fmt(tt.choose_batters, { country: S.wbcCountry }), avail, S.wbcLineup, 9, x => { S.wbcLineup = x; render(); }));
-    if (S.wbcLineup.length) {
-      el.appendChild(info("ok", C.fmt(tt.batters_selected, { country: S.wbcCountry, n: S.wbcLineup.length })));
-      const m = C.wbcTables(R.batters, R.pitching, rosters, { [S.wbcCountry]: S.wbcLineup });
-      W = m; cb = m.cb;
-    }
-  }
-  const full = W.full;
-  el.appendChild(details(tt.full_table, "", true));
-  const det = el.lastChild.querySelector(".dbody");
-  det.appendChild(table([tt.col_country, tt.col_batters, tt.col_pitchers, tt.col_bat_speed, tt.col_bat_score, tt.col_pit_score, tt.col_overall, tt.col_batter_names],
-    full.map(r => [esc(r.country), r.n_batters, r.n_pitchers, f(r.avg_bat_speed, 1), f(r.batting_score, 1), f(r.pitching_score, 1), f(r.overall_score, 1), `<span class="names">${esc(r.batter_names)}</span>`])));
-  det.appendChild(caption(tt.cap_wbc_overall));
-  const both = full.filter(r => r.pitching_score !== null && r.batting_score !== null);
-  if (both.length) {
-    el.appendChild(h("div", { class: "mdh" }, md(tt.batting_pitching)));
-    const [w, p] = chartBox(tt.graph_batting_vs_pitching); el.appendChild(w);
-    scatterLabeled(p, { x: both.map(r => r.batting_score), y: both.map(r => r.pitching_score), text: both.map(r => C.afterFirstSpace(r.country)),
-      xlabel: tt.graph_batting_score, ylabel: tt.graph_pitching_score });
-    el.appendChild(caption(tt.cap_wbc_scatter));
-  }
-  el.appendChild(h("hr"));
-  const ropts = full.map(r => r.country).filter(c => cb[c].length);
-  let rsel = S.wbcRadar === null ? ropts.slice(0, Math.min(6, ropts.length)) : S.wbcRadar.filter(c => ropts.includes(c));
-  el.appendChild(multiSelect(tt.filter_radar_countries, ropts, rsel, 8, x => { S.wbcRadar = x; render(); }, { dots: true }));
-  if (rsel.length >= 2) {
-    const g = h("div", { class: "grid2" }); el.appendChild(g);
-    const bm = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle"];
-    const brng = bm.map(m => { const [mn, mx] = C.minmax(R.batters.map(x => x[m])); return [mn, (mx - mn) || 1]; });
-    const [w1, p1] = chartBox(tt.radar_bat_title); g.appendChild(w1);
-    radar(p1, { theta: ["Bat Speed", "Ideal AA%", "Attack Angle"], series: rsel.map((c, i) => ({ name: C.afterFirstSpace(c), color: PALETTE[i],
-      r: bm.map((m, j) => (C.mean(cb[c].map(x => x[m])) - brng[j][0]) / brng[j][1]) })) });
-    const pv = rsel.filter(c => base.cp[c].length);
-    if (pv.length >= 2) {
-      const prng = P_KEYS.map(m => { const [mn, mx] = C.minmax(R.pitching.map(x => x[m])); return [mn, (mx - mn) || 1]; });
-      const [w2, p2] = chartBox(tt.radar_pit_title); g.appendChild(w2);
-      radar(p2, { theta: P_KEYS, series: pv.map((c, i) => ({ name: C.afterFirstSpace(c), color: PALETTE[i],
-        r: P_KEYS.map((m, j) => { const z = (C.mean(base.cp[c].map(x => x[m])) - prng[j][0]) / prng[j][1]; return LOWER_BETTER[m] ? 1 - z : z; }) })) });
-    }
-  }
-  el.appendChild(details(tt.bat_table, ""));
-  el.lastChild.querySelector(".dbody").appendChild(table([tt.col_country, tt.col_batters, tt.col_bat_speed, tt.graph_attack_angle, tt.graph_ideal_aa, tt.graph_swing_tilt, tt.col_bat_score],
-    W.bat.map(r => [esc(r.country), r.n, f(r.avg_bat_speed, 2), f(r.attack_angle, 2), f(r.ideal_attack_angle_rate, 2), f(r.swing_tilt, 2), f(r.bat_score, 2)])));
-  el.appendChild(details(tt.pitch_table, ""));
-  const pb = el.lastChild.querySelector(".dbody");
-  if (W.pit.length) pb.appendChild(table([tt.col_country, tt.col_pitchers, tt.col_era, tt.col_fip, tt.col_k9, tt.col_bb9, tt.col_pit_score],
-    W.pit.map(r => [esc(r.country), r.n, f(r.ERA, 2), f(r.FIP, 2), f(r["K/9"], 2), f(r["BB/9"], 2), f(r.pit_score, 1)])));
-  else pb.appendChild(info("info", tt.no_pitch_data));
-}
-
-// ── Tab 4: Team Lineup Builder ───────────────────────────────────────────────
-function teamLabel(a) { const n = COMMON.team_names[a]; return n ? `${a} — ${n}` : a; }
-function tabTeams(el, v) {
-  const tt = t(), d = v.d, R = v.R;
-  el.appendChild(h("h2", {}, esc(tt.lineup_subheader)));
-  el.appendChild(caption(tt.lineup_caption));
-  el.appendChild(glossary(["term_bat_speed", "term_attack_angle", "term_ideal_aa", "term_swing_tilt", "term_wrc"]));
-  const allTeams = Object.keys(d.team_order).sort();
-  el.appendChild(radio(tt.view_mode, [["compare", tt.compare_mode], ["build", tt.build_mode]], S.teamView, x => { S.teamView = x; render(); }));
-  const ravg = d.roster_avg;
-  if (S.teamView === "build") {
-    if (!allTeams.includes(S.teamSel)) { S.teamSel = allTeams[0]; S.slots = null; }
-    el.appendChild(selectBox(tt.select_team, allTeams, S.teamSel, x => { S.teamSel = x; S.slots = null; render(); }));
-    const byId = new Map(R.rosterFull.map(r => [r.id, r]));
-    const players = d.team_order[S.teamSel].map(id => byId.get(id));
-    const names = players.map(p => p.name);
-    if (!names.length) { el.appendChild(info("warn", tt.no_bat_data)); return; }
-    el.appendChild(h("p", {}, `<b>${esc(C.fmt(tt.lineup_header, { team: S.teamSel, n: names.length }))}</b>`));
-    el.appendChild(caption(tt.pos_caption));
-    const hard = COMMON.lineups[COMMON.lineup_key[S.teamSel] || S.teamSel] || {};
-    if (!S.slots) S.slots = C.lineupDefaults(names, hard);
-    const g = h("div", { class: "grid3" }); el.appendChild(g);
-    C.POSITIONS.forEach(pos => g.appendChild(selectBox(pos, names, S.slots[pos], x => { S.slots[pos] = x; render(); })));
-    const chosen = new Set(Object.values(S.slots));
-    const seen = new Set();
-    const lineup = players.filter(p => chosen.has(p.name) && !seen.has(p.name) && seen.add(p.name));
-    el.appendChild(h("hr"));
-    const labs = ["Bat Speed", "Attack Angle", "Ideal AA%", "Swing Tilt"];
-    el.appendChild(metrics(BAT_KEYS.map((m, j) => { const lv = C.mean(lineup.map(p => p[m])); return [labs[j], f(lv, 2), C.fmt(tt.vs_league, { delta: lv - ravg[m] })]; })));
-    el.appendChild(h("h4", { class: "sub" }, esc(C.fmt(tt.graph_lineup_title, { team: S.teamSel }))));
-    const grid = h("div", { class: "grid4" }); el.appendChild(grid);
-    BAT_KEYS.forEach((m, j) => {
-      const sorted = C.stableSortBy(lineup, p => p[m]);
-      const vals = sorted.map(p => p[m]);
-      const mn = Math.min(...vals), mx = Math.max(...vals), pad = (mx - mn) * 0.15 + 0.5;
-      const [w, p] = chartBox(labs[j]); grid.appendChild(w);
-      hbar(p, { labels: sorted.map(x => x.name), values: vals, text: vals.map(x => f(x, 1)), colors: vals.map(x => (x >= ravg[m] ? RED : BLUE)),
-        avg: ravg[m], avgLabel: `${tt.league_avg} ${f(ravg[m], 1)}`, xrange: [mn - pad * 0.3, mx + pad], minH: 280 });
-    });
-    el.appendChild(caption(tt.color_vs_lineup));
-    return;
-  }
-  el.appendChild(caption(tt.compare_caption));
-  const m = S.cmpMetric;
-  el.appendChild(selectBox(tt.cmp_metric, BAT_KEYS, m, x => { S.cmpMetric = x; render(); }, x => CMP_LABELS[x]));
-  const ts = d.teams;
-  const xl = { avg_bat_speed: tt.graph_avg_bat_speed, attack_angle: tt.graph_attack_angle, ideal_attack_angle_rate: tt.graph_ideal_aa, swing_tilt: tt.graph_swing_tilt };
-  {
-    const s = C.stableSortBy(ts, r => r.values[m]);
-    const vals = s.map(r => r.values[m]), la = ravg[m];
-    const mn = Math.min(...vals), mx = Math.max(...vals), pad = (mx - mn) * 0.15 + 0.5;
-    const [w, p] = chartBox(C.fmt(tt.graph_all_teams_metric, { metric: C.pyTitle(m), year: S.year })); el.appendChild(w);
-    hbar(p, { labels: s.map(r => r.team), values: vals, text: vals.map(x => f(x, 2)), colors: vals.map(x => (x >= la ? RED : BLUE)),
-      avg: la, avgLabel: `${tt.league_avg}: ${f(la, 2)}`, xrange: [mn - pad * 0.3, mx + pad], xlabel: xl[m] });
-    el.appendChild(caption(tt.color_vs_avg));
-  }
-  {
-    const s = C.stableSortBy(ts, r => r.bat_score);
-    const [w, p] = chartBox(C.fmt(tt.graph_all_teams_strength, { year: S.year })); el.appendChild(w);
-    hbar(p, { labels: s.map(r => r.team), values: s.map(r => r.bat_score), text: s.map(r => f(r.bat_score, 1)),
-      colors: s.map((_, i) => (i >= s.length - 5 ? RED : BLUE)), xlabel: tt.graph_composite_score });
-    el.appendChild(caption(tt.color_top5 + "  ·  " + tt.cap_composite));
-  }
-  const ov = C.stableSortBy(ts.filter(r => r.pit_score !== null), r => r.overall_score);
-  if (ov.length) {
-    const [w, p] = chartBox(C.fmt(tt.graph_team_overall, { year: S.year })); el.appendChild(w);
-    hbar(p, { labels: ov.map(r => r.team), values: ov.map(r => r.overall_score), text: ov.map(r => f(r.overall_score, 1)),
-      colors: ov.map((_, i) => (i >= ov.length - 5 ? RED : BLUE)), xlabel: tt.graph_strength_score });
-    el.appendChild(caption(tt.color_top5 + "  ·  " + tt.cap_wbc_overall));
-    const [w2, p2] = chartBox(tt.graph_team_bp_scatter); el.appendChild(w2);
-    scatterLabeled(p2, { x: ov.map(r => r.bat_score), y: ov.map(r => r.pit_score), text: ov.map(r => r.team), xlabel: tt.graph_batting_score, ylabel: tt.graph_pitching_score });
-    el.appendChild(caption(tt.cap_wbc_scatter));
-  }
-  el.appendChild(h("hr"));
-  const opts = ts.map(r => r.team);
-  const rsel = S.teamRadar === null ? opts.slice(0, Math.min(6, opts.length)) : S.teamRadar.filter(x => opts.includes(x));
-  el.appendChild(multiSelect(tt.filter_radar_teams, opts, rsel, 8, x => { S.teamRadar = x; render(); }, { format: teamLabel, dots: true }));
-  if (rsel.length >= 2) {
-    const g = h("div", { class: "grid2" }); el.appendChild(g);
-    const bm = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle", "swing_tilt"];
-    const brng = bm.map(k => { const [mn, mx] = C.minmax(R.rosterFull.map(x => x[k])); return [mn, (mx - mn) || 1]; });
-    const row = tm => ts.find(r => r.team === tm);
-    const [w1, p1] = chartBox(tt.radar_bat_title); g.appendChild(w1);
-    radar(p1, { theta: ["Bat Speed", "Ideal AA%", "Attack Angle", "Swing Tilt"], series: rsel.map((tm, i) => ({ name: teamLabel(tm), color: PALETTE[i],
-      r: bm.map((k, j) => { const x = row(tm).values[k]; return x === null ? 0 : ((x || 0) - brng[j][0]) / brng[j][1]; }) })) });
-    const prng = P_KEYS.map(k => { const [mn, mx] = C.minmax(R.pitching.map(x => x[k])); return [mn, (mx - mn) || 1]; });
-    const pk = { ERA: "era", FIP: "fip", "K/9": "k9", "BB/9": "bb9" };
-    const ps = [];
-    rsel.forEach((tm, i) => { const r = row(tm); if (r.pit_score === null) return;
-      ps.push({ name: teamLabel(tm), color: PALETTE[i], r: P_KEYS.map((k, j) => { const x = r[pk[k]] || prng[j][0]; const z = (x - prng[j][0]) / prng[j][1]; return LOWER_BETTER[k] ? 1 - z : z; }) }); });
-    if (ps.length >= 2) { const [w2, p2] = chartBox(tt.radar_pit_title); g.appendChild(w2); radar(p2, { theta: P_KEYS, series: ps }); }
-  }
-  el.appendChild(details(tt.team_bat_table, ""));
-  el.lastChild.querySelector(".dbody").appendChild(table([tt.col_team, tt.col_batters, tt.col_bat_speed, tt.graph_attack_angle, tt.graph_ideal_aa, tt.graph_swing_tilt, tt.col_bat_score],
-    C.stableSortBy(ts, r => -r.bat_score).map(r => [r.team, r.n, f(r.values.avg_bat_speed, 2), f(r.values.attack_angle, 2), f(r.values.ideal_attack_angle_rate, 2), f(r.values.swing_tilt, 2), f(r.bat_score, 2)])));
-  el.appendChild(details(tt.team_pitch_table, ""));
-  el.lastChild.querySelector(".dbody").appendChild(table([tt.col_team, tt.col_pitchers, tt.col_era, tt.col_fip, tt.col_k9, tt.col_bb9, tt.col_pit_score],
-    C.stableSortBy(ts.filter(r => r.pit_score !== null), r => -r.pit_score).map(r => [r.team, r.n_pitchers, f(r.era, 2), f(r.fip, 2), f(r.k9, 2), f(r.bb9, 2), f(r.pit_score, 1)])));
-}
-
-// ── Tab 5: Monthly Trend ─────────────────────────────────────────────────────
-function tabMonthly(el, v) {
-  const tt = t(), d = v.d, R = v.R;
-  if (S.ptype === "pitcher") { el.appendChild(info("info", tt.tab5_pitcher_note)); return; }
-  el.appendChild(caption(st().monthly_caption(R.monthly.length)));
-  const names = new Set(R.monthly.map(x => x.name));
-  const options = C.pySort([...names]);
-  if (S.monthSel === null) S.monthSel = S.wbc !== "all" ? v.df.map(x => x.name).filter(n => names.has(n)).slice(0, 6) : [];
-  S.monthSel = S.monthSel.filter(n => names.has(n));
-  el.appendChild(multiSelect(tt.overlay_players, options, S.monthSel, 6, x => { S.monthSel = x; render(); }, { placeholder: tt.search_placeholder, dots: true }));
-  const data = [{ type: "scatter", mode: "lines", x: d.monthly_avg.map(r => MONTHS[r[0]]), y: d.monthly_avg.map(r => r[1]),
-    line: { color: AVG, dash: "dash", width: 2.5 }, name: tt.league_avg, hovertemplate: "%{x}: %{y:.2f}" }];
-  S.monthSel.forEach((n, i) => {
-    const rows = R.monthly.filter(x => x.name === n).sort((a, b) => a.month - b.month);
-    data.push({ type: "scatter", mode: "lines+markers", x: rows.map(r => MONTHS[r.month]), y: rows.map(r => r.avg_bat_speed),
-      name: n, line: { color: PALETTE[i], width: 2 }, marker: { size: 7 }, hovertemplate: "%{x}: %{y:.2f}" });
-  });
-  const [w, p] = chartBox(C.fmt(tt.graph_monthly_title, { year: S.year })); el.appendChild(w);
-  plot(p, data, { height: 380, margin: { l: 50, r: 10, t: 10, b: 40 },
-    xaxis: { type: "category", categoryorder: "array", categoryarray: Object.values(MONTHS) },
-    yaxis: { title: { text: tt.graph_monthly_ylabel }, gridcolor: "#e5e5e5" },
-    legend: { orientation: "h", x: 0, y: -0.12, yanchor: "top" } });
-}
-
-// ── Boot ─────────────────────────────────────────────────────────────────────
+// ── Start ────────────────────────────────────────────────────────────────────
 async function boot() {
-  document.querySelectorAll(".lang button").forEach(b => b.addEventListener("click", () => {
-    S.lang = b.dataset.lang; try { localStorage.setItem("bt_lang", S.lang); } catch (e) { /* ignore */ }
-    render();
-  }));
+  hideTip = G.tooltips();
+  document.querySelectorAll(".lang button").forEach(b => { b.onclick = () => { lang = b.dataset.lang; try { localStorage.setItem("bt_lang", lang); } catch (e) { /* storage blocked */ } if (COMMON) show(); else chrome(); }; });
+  let tm; addEventListener("resize", () => { clearTimeout(tm); tm = setTimeout(() => resizers.forEach(f => f()), 120); });
   try {
     const r = await fetch("data/common.json");
     if (!r.ok) throw new Error(`common.json ${r.status}`);
     COMMON = await r.json();
-    S.year = COMMON.years[0]; INIT.year = S.year;
-    await loadSeason(S.year);
-  } catch (e) {
-    $("#tab").innerHTML = `<p class="alert err">${SITE[S.lang].failed} ${esc(e.message)}</p>`;
-    return;
-  }
-  render();
+  } catch (e) { fail(); return; }
+  S = fromHash();
+  addEventListener("popstate", () => { S = fromHash(); show(); });
+  await show();
 }
-window.addEventListener("DOMContentLoaded", boot); // deferred scripts (Plotly, calc.js) have run by now
+addEventListener("DOMContentLoaded", boot);

@@ -32,7 +32,7 @@ st.markdown("""
 
 from bat_core import (  # constants, translations and score functions shared with the static site
     AVG_COLOR, BATTING_METRICS, BLUE, PALETTE, PITCHING_METRICS, RED, T,
-    compute_batting_score, compute_pitching_score, normalize_name, pitching_table, team_label,
+    compute_batting_score, compute_pitching_score, normalize_name, on_roster, pitching_table, team_label,
     team_roster,
 )
 
@@ -193,7 +193,7 @@ if "df_raw" in st.session_state:
     if side_filter != t["hand_all"]:
         df = df[df["side"] == side_filter]
     if wbc_filter != t["wbc_all"]:
-        df = df[df["name"].isin(WBC_ROSTERS[wbc_filter])]
+        df = df[on_roster(df, WBC_ROSTERS[wbc_filter])]
     if st.session_state.get("team_sel", t["team_all"]) != t["team_all"]:
         df = df[df["team"] == st.session_state["team_sel"]]
     player_count = len(df)
@@ -278,7 +278,7 @@ with tab1:
             if st.session_state.get("team_sel", t["team_all"]) != t["team_all"]:
                 dp = dp[dp["Team"] == st.session_state["team_sel"]]
             if wbc_filter != t["wbc_all"]:
-                dp = dp[dp["name_lf"].isin(WBC_ROSTERS[wbc_filter])]
+                dp = dp[on_roster(dp, WBC_ROSTERS[wbc_filter], "name_lf")]
             if dp.empty:  # e.g. a WBC country without MLB pitchers (was a ValueError on an empty chart)
                 st.warning(t["no_players"])
             else:
@@ -560,10 +560,10 @@ with tab3:
         country_pitching: dict[str, pd.DataFrame] = {}
 
         for country, roster in WBC_ROSTERS.items():
-            bat = df_batter[df_batter["name"].isin(roster)]
+            bat = df_batter[on_roster(df_batter, roster)]
             country_batting[country] = bat
             if not df_pitch.empty:
-                pit = df_pitch[df_pitch["name_lf"].isin(roster)]
+                pit = df_pitch[on_roster(df_pitch, roster, "name_lf")]
                 country_pitching[country] = pit
 
         if mode == t["manual_mode"]:
@@ -836,17 +836,14 @@ with tab4:
                     lineup_selections = {}
                     cols = st.columns(3)
                     hardcoded_lineup = MLB_LINEUPS_2025.get(mlb_stats.LINEUP_KEY.get(sel_team, sel_team), {})
+                    defaults = {pos: hardcoded_lineup[pos] for pos in POSITIONS
+                                if hardcoded_lineup.get(pos) in player_opts}
+                    free = [n for n in player_opts if n not in defaults.values()]  # best wRC+ first, nobody twice
+                    for pos in POS_ORDER:
+                        if pos not in defaults:
+                            defaults[pos] = free.pop(0) if free else player_opts[0]
                     for i, pos in enumerate(POSITIONS):
-                        hardcoded_name = hardcoded_lineup.get(pos)
-                        if hardcoded_name and hardcoded_name in player_opts:
-                            default_player = hardcoded_name
-                        else:
-                            default_idx = POS_ORDER.index(pos) if pos in POS_ORDER else i
-                            default_player = (
-                                player_opts[default_idx]
-                                if default_idx < len(player_opts)
-                                else player_opts[0]
-                            )
+                        default_player = defaults[pos]
                         with cols[i % 3]:
                             lineup_selections[pos] = st.selectbox(
                                 f"**{pos}**",
