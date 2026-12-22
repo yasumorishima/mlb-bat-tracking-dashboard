@@ -3,7 +3,7 @@
     python -m site_build.build --out _site/data [--years 2026 2025 2024]
 
 Fetches, per season, the same sources as streamlit_app.py (Baseball Savant via savant-extras:
-bat_tracking batter / pitcher and bat_tracking_monthly; MLB Stats API via mlb_stats) and writes
+bat_tracking (batters) and bat_tracking_monthly; MLB Stats API via mlb_stats) and writes
 one JSON per season (data/<year>.json) plus data/common.json (texts, WBC rosters, default
 lineups). Tables that depend only on the season (WBC auto scores, all-team comparison) are
 computed here with the app's own functions (bat_core); the browser composes only what depends on a
@@ -40,8 +40,8 @@ METRICS = list(bat_core.BATTING_METRICS)   # avg_bat_speed, attack_angle, ideal_
 P_METRICS = list(bat_core.PITCHING_METRICS)  # ERA, FIP, K/9, BB/9
 
 # Smallest table a finished season has had (measured 2026-12-04 on 2024-2026: batters 561-587,
-# pitchers with swings 700+, monthly 2,833-2,852 rows, hitters 742-765, pitchers IP >= 20 539-542).
-MIN_ROWS = {"bat": 300, "bat_pitcher": 300, "monthly": 1500, "hitting": 500, "pitching": 300}
+# monthly 2,833-2,852 rows, hitters 742-765, pitchers IP >= 20 539-542).
+MIN_ROWS = {"bat": 300, "monthly": 1500, "hitting": 500, "pitching": 300}
 
 
 # ── Fetch (same calls and arguments as streamlit_app.py) ─────────────────────
@@ -51,7 +51,6 @@ def fetch(year: int) -> dict[str, pd.DataFrame]:
         warnings.simplefilter("ignore")  # empty October month is reported as a warning
         raw = {
             "bat": bat_tracking(f"{year}-03-01", f"{year}-11-01", player_type="batter", min_swings=50),
-            "bat_pitcher": bat_tracking(f"{year}-03-01", f"{year}-11-01", player_type="pitcher", min_swings=50),
             "monthly": bat_tracking_monthly(year, player_type="batter"),
         }
     raw["hitting"] = mlb_stats.hitting(year)
@@ -60,7 +59,7 @@ def fetch(year: int) -> dict[str, pd.DataFrame]:
 
 
 def check_sizes(year: int, raw: dict[str, pd.DataFrame]) -> None:
-    sizes = {"bat": len(raw["bat"]), "bat_pitcher": len(raw["bat_pitcher"]),
+    sizes = {"bat": len(raw["bat"]),
              "monthly": len(raw["monthly"]), "hitting": len(raw["hitting"]),
              "pitching": int((raw["pitching_stats"]["IP"] >= 20).sum())}
     bad = {k: v for k, v in sizes.items() if v < MIN_ROWS[k]}
@@ -100,9 +99,9 @@ def wbc_tables(df_batter: pd.DataFrame, df_pitch: pd.DataFrame) -> dict:
     """Tab 3 in Auto mode: full score table, batting and pitching detail tables."""
     country_batting, country_pitching = {}, {}
     for country, roster in WBC_ROSTERS.items():
-        country_batting[country] = df_batter[df_batter["name"].isin(roster)]
+        country_batting[country] = df_batter[bat_core.on_roster(df_batter, roster)]
         if not df_pitch.empty:
-            country_pitching[country] = df_pitch[df_pitch["name_lf"].isin(roster)]
+            country_pitching[country] = df_pitch[bat_core.on_roster(df_pitch, roster, "name_lf")]
     rows = []
     for country in WBC_ROSTERS:
         bat = country_batting.get(country, pd.DataFrame())
@@ -138,7 +137,10 @@ def wbc_tables(df_batter: pd.DataFrame, df_pitch: pd.DataFrame) -> dict:
                              "pit_score": _num(compute_pitching_score(pit, df_pitch))})
     bat_rows.sort(key=lambda r: -r["bat_score"])
     pit_rows.sort(key=lambda r: -r["pit_score"])
-    return {"full": full, "bat": bat_rows, "pit": pit_rows}
+    ids = {c: {"bat": [int(i) for i in country_batting[c]["id"]],
+               "pit": [int(i) for i in country_pitching[c]["id"]] if c in country_pitching else []}
+           for c in WBC_ROSTERS}
+    return {"full": full, "bat": bat_rows, "pit": pit_rows, "ids": ids}
 
 
 def team_tables(roster_df: pd.DataFrame, df_pitch: pd.DataFrame) -> list[dict]:
@@ -171,8 +173,6 @@ def season_data(year: int, raw: dict[str, pd.DataFrame]) -> dict:
     lookup = team_lookup(raw["hitting"], raw["pitching_stats"])
     df_batter = raw["bat"].copy()
     df_batter["team"] = df_batter["id"].map(lookup).fillna("—")
-    bp = raw["bat_pitcher"].copy()
-    bp["team"] = bp["id"].map(lookup).fillna("—")
     df_pitch = bat_core.pitching_table(raw["pitching_stats"])
     roster_df = bat_core.team_roster(raw["bat"], raw["hitting"])
 
@@ -186,14 +186,13 @@ def season_data(year: int, raw: dict[str, pd.DataFrame]) -> dict:
 
     return {
         "year": year,
-        "batters": _table(df_batter, ["id", "name", "side", "team"] + METRICS),
-        "pitcher_swings": _table(bp, ["name", "side", "team"]),
-        "pitching": _table(df_pitch, ["Name", "name_lf", "Team"] + P_METRICS + ["IP"]),
+        "batters": _table(df_batter, ["id", "name", "side", "team"] + METRICS + ["competitive_swings"]),
+        "pitching": _table(df_pitch, ["id", "Name", "name_lf", "Team"] + P_METRICS + ["IP"]),
         "roster": _table(roster_df, ["id", "Team", "wRC+"]),
         "roster_avg": {k: _num(roster_df[k].mean()) for k in METRICS},
         "team_order": team_order,
         "teams_filter": sorted([t_ for t_ in df_batter["team"].unique() if t_ != "—"]),
-        "monthly": _table(m.sort_values(["name", "month"]), ["name", "month", "avg_bat_speed"]),
+        "monthly": _table(m.sort_values(["id", "month"]), ["id", "month", "avg_bat_speed"]),
         "monthly_avg": [[int(k), _num(v)] for k, v in trend.items()],
         "wbc": wbc_tables(df_batter, df_pitch),
         "teams": team_tables(roster_df, df_pitch),
@@ -202,11 +201,8 @@ def season_data(year: int, raw: dict[str, pd.DataFrame]) -> dict:
 
 def common_data() -> dict:
     return {
-        "T": bat_core.T,
-        "batting_metrics": bat_core.BATTING_METRICS,
-        "pitching_metrics": bat_core.PITCHING_METRICS,
         "team_names": bat_core.MLB_TEAM_NAMES,
-        "wbc_rosters": WBC_ROSTERS,
+        "countries": list(WBC_ROSTERS),
         "lineups": MLB_LINEUPS_2025,
         "lineup_key": mlb_stats.LINEUP_KEY,
         "years": YEARS,

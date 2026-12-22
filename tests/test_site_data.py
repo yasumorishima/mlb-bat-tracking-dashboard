@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import bat_core
 import mlb_stats
 import savant_extras
 import site_fixture
@@ -168,8 +169,41 @@ def test_page_code_reproduces_precomputed_tables(data):
     assert [m for m, _ in c["monthly_avg"]] == [m for m, _ in data["monthly_avg"]]
     for (_, a), (_, b) in zip(c["monthly_avg"], data["monthly_avg"]):
         assert close(a, b)
-    assert c["fmt"] == ["+0.50 vs league", "vs リーグ平均 -1.23", "NYY Lineup — 12 players with bat tracking data",
-                        "Ideal Attack Angle Rate"]
+
+
+def test_places_order_and_scale(data):
+    c = node_calc(data)
+    # 9 is first; the two 5s share second place; lowest-first; a player outside the pool is added to it; no value = no place
+    assert c["standing"] == [{"rank": 1, "of": 4}, {"rank": 2, "of": 4}, {"rank": 2, "of": 4}, {"rank": 1, "of": 4},
+                             {"rank": 4, "of": 5}, None]
+    assert c["top"] == [[3, 1], [0, 1]]
+    for s, vals in zip(c["scale"], [[70, 79.4, 71.8], [5], [76, 79, 71.9]]):
+        assert s["lo"] < min(vals) and s["hi"] > max(vals)          # the average is always on the chart
+        assert len(s["ticks"]) >= 2 and all(s["lo"] <= t <= s["hi"] for t in s["ticks"])
+    assert c["enough"] == [True, False, False, True, False]
+    assert c["override"]["n"] == 1 and close(c["override"]["speed"], c["override"]["want"])
+
+
+def test_default_lineup_has_nobody_twice(data):
+    n = {t: len(ids) for t, ids in data["team_order"].items()}
+    for team, slots in node_calc(data)["lineup_defaults"].items():
+        assert len(set(slots.values())) == min(9, n[team]), team
+
+
+def test_roster_match_ignores_spelling_but_not_namesakes():
+    df = pd.DataFrame({"id": [1, 2, 3, 4, 663531], "name": ["Tatis Jr., Fernando", "Jesus, Enmanuel De", "Sánchez, Cristopher",
+                                                             "Lee, Jung Hoo", "Allen, Logan"]})
+    roster = ["Tatis, Fernando", "De Jesus, Enmanuel", "Sanchez, Cristopher", "Allen, Logan"]
+    assert bat_core.on_roster(df, roster).tolist() == [True, True, True, False, False]
+
+
+def test_attack_angle_is_not_scored_and_range_is_5_to_20():
+    base = pd.DataFrame({"avg_bat_speed": [70.0, 75.0], "ideal_attack_angle_rate": [0.4, 0.6], "attack_angle": [0.0, 20.0]})
+    one = base.head(1)
+    assert bat_core.compute_batting_score(one, base) == bat_core.compute_batting_score(one.assign(attack_angle=20.0), base)
+    for lang in ("en", "ja"):
+        text = json.dumps(bat_core.T[lang], ensure_ascii=False)
+        assert "10–30" not in text and "10〜30" not in text
 
 
 def test_build_refuses_small_tables(raw, monkeypatch):

@@ -9,7 +9,7 @@ const common = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 const batters = C.rows(d.batters), pitching = C.rows(d.pitching), roster = C.rows(d.roster);
 const byId = new Map(batters.map(b => [b.id, b]));
 const rosterFull = roster.map(r => Object.assign({}, byId.get(r.id), { Team: r.Team, "wRC+": r["wRC+"] }));
-const W = C.wbcTables(batters, pitching, common.wbc_rosters, null);
+const W = C.wbcTables(batters, pitching, d.wbc.ids, null);
 const out = { wbc: { full: W.full, bat: W.bat, pit: W.pit } };
 out.roster_avg = {};
 for (const m of ["avg_bat_speed", "attack_angle", "ideal_attack_angle_rate", "swing_tilt"]) out.roster_avg[m] = C.mean(rosterFull.map(r => r[m]));
@@ -25,6 +25,13 @@ for (const [team, ids] of Object.entries(d.team_order)) {
 const months = {};
 for (const r of C.rows(d.monthly)) (months[r.month] = months[r.month] || []).push(r.avg_bat_speed);
 out.monthly_avg = Object.keys(months).map(Number).sort((a, b) => a - b).map(m => [m, C.mean(months[m])]);
-out.fmt = [C.fmt(common.T.en.vs_league, { delta: 0.5 }), C.fmt(common.T.ja.vs_league, { delta: -1.234 }),
-  C.fmt(common.T.en.lineup_header, { team: "NYY", n: 12 }), C.pyTitle("ideal_attack_angle_rate")];
+const P = [3, 5, 5, 9, NaN].map((v, i) => ({ id: i, v }));
+out.standing = [C.standing(P, P[3], "v"), C.standing(P, P[1], "v"), C.standing(P, P[2], "v"), C.standing(P, P[0], "v", true),
+  C.standing(P, { id: 77, v: 4 }, "v"), C.standing(P, P[4], "v")];
+out.top = [C.topN(P, "v", 2).map(p => p.id), C.topN(P, "v", 2, true).map(p => p.id)];
+out.scale = [C.scale([70, 79.4], 71.8), C.scale([5], null), C.scale([76, 79], 71.9)];
+out.enough = [[5, 3], [4, 3], [5, 2], [14, 14], [1, 0]].map(([b, p]) => C.enough({ n_batters: b, n_pitchers: p }));
+out.override = (() => { const c = d.wbc.full.find(r => r.n_batters > 1).country, one = d.wbc.ids[c].bat[0];
+  const r = C.wbcTables(batters, pitching, d.wbc.ids, { [c]: [one] }).full.find(q => q.country === c);
+  return { n: r.n_batters, speed: r.avg_bat_speed, want: byId.get(one).avg_bat_speed }; })();
 process.stdout.write(JSON.stringify(out));
