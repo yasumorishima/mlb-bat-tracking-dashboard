@@ -269,6 +269,8 @@ function sentence(v, a, avg) { // about the first player, against the average
 }
 let play3d = null;
 function stop3d() { if (play3d) { play3d.over = true; play3d = null; } }
+/* The home ballpark of the first player's club. */
+const homeOf = async list => { const q = list.map(g => g.q.team).find(c => c && Parks.home(c, S.y)); return q ? Parks.get(Parks.home(q, S.y), S.y, false) : null; };
 /* The swings in 3D. list: [{q, color, name}]. The picture needs WebGL; without it the words and numbers stay. */
 async function swing3d(host, list, v) {
   const x = t(), box = el("div", "stage3", `<div class="view"><div class="tags3" aria-hidden="true"></div><p class="cap3" hidden></p></div>`), view = box.firstChild, ctl = el("div", "ctl3"); host.append(box); box.append(ctl);
@@ -278,17 +280,17 @@ async function swing3d(host, list, v) {
   const slim = view.clientWidth < 520, per = Math.min(list.length, slim ? (list.length > 4 ? 3 : 2) : 4), cols = list.length > per && list.length <= per * 2 ? Math.ceil(list.length / 2) : per, rows = Math.ceil(list.length / cols);
   const short = n => (!slim || n === x.avgMan ? n : /[ァ-ヶ]/.test(n) ? n.split("・").pop() : /[一-龠]/.test(n) ? n : n.replace(/^\S+\s+/, "")); // the family name on a phone
   const os = list.map(g => ({ o: Swing.make(g.q), color: g.color }));
-  view.style.aspectRatio = String((slim ? (cols > 2 ? 1.25 : cols > 1 ? 1.12 : 1) : cols > 3 ? 2.7 : 2.05) / rows); St.move(view); St.load(os, v, { cols, rows, gap: slim ? 6.6 : 9, near: slim ? 2.4 : 0 }); view.dataset.ready = "1"; P.St = St;
+  view.style.aspectRatio = String((slim ? (cols > 2 ? 1.25 : cols > 1 ? 1.12 : 1) : cols > 3 ? 2.7 : 2.05) / rows); St.move(view); const f = await homeOf(list); if (P.over) return; St.place(f); if (f) view.append(el("span", "pk3", `📍 ${esc(ja() ? f.ja : f.n)}`)); St.load(os, v, { cols, rows, gap: slim ? 6.6 : 9, near: slim ? 2.4 : 0 }); view.dataset.ready = "1"; P.St = St;
   const tags = $(".tags3", view), cap = $(".cap3", view); list.forEach(g => tags.append(el("span", "", `<b><i style="background:${g.color}"></i>${esc(short(g.name))}</b>${esc(valueOf(v, g.q))}`)));
   St.after = () => { if (P.over) return; const w = view.clientWidth; const put = []; [...tags.children].forEach((e, i) => { // over the head, one step up when two names would touch
-    const o = os[i].o, [a, b, top] = St.spot(i, [o.body[0], o.body[1], 7]), k = e.offsetWidth, h = e.offsetHeight, X = Math.max(4, Math.min(w - k - 4, a - k / 2)); let Y = Math.max(top + 4, b - h);
+    const o = os[i].o, [a, b, top] = St.spot(i, [o.body[0], o.body[1], 7]), k = e.offsetWidth, h = e.offsetHeight, X = Math.max(4, Math.min(w - k - 4, a - k / 2)); const roof = top + (top === 0 && St.real.park ? 32 : 4); let Y = Math.max(roof, b - h);
     for (const q of put) if (X < q[0] + q[2] + 4 && X + k + 4 > q[0] && Y < q[1] + h + 3 && Y + h + 3 > q[1]) Y = q[1] - h - 4 >= top + 4 ? q[1] - h - 4 : q[1] + h + 4; put.push([X, Y, k]); e.style.transform = `translate(${X}px,${Y}px)`; }); };
   const first = St.race.first, lead = os.findIndex(z => z.o.T1 === first), many = list.length > 1 && v === "speed";
   const say = () => { const f = P.wait > 0 && P.t < St.D; cap.hidden = !(f && many); if (f && many) cap.textContent = x.firstHit(list[lead].name); };
   const pp = btn("", x.play, () => { if (!P.on && P.t >= St.D) P.t = 0, P.froze = false; P.on = !P.on; icon(); }), icon = () => { pp.textContent = P.on ? "⏸" : "▶"; pp.setAttribute("aria-label", P.on ? x.pause : x.play); };
   const sk = el("input"); sk.type = "range"; sk.min = 0; sk.max = 1000; sk.value = 0; sk.setAttribute("aria-label", x.seek); sk.oninput = () => { P.on = false; P.wait = 0; P.froze = true; P.t = sk.value / 1000 * St.D; St.at(P.t); St.draw(0); say(); icon(); }; ctl.append(sk);
   const real = btn(esc(x.real), x.real, () => { P.rate = P.rate === 1 ? 1 / Swing.SLOW : 1; real.classList.toggle("on", P.rate === 1); real.setAttribute("aria-pressed", String(P.rate === 1)); P.t = 0; P.froze = false; P.wait = 0; P.on = true; icon(); }); real.setAttribute("aria-pressed", "false");
-  btn("＋", x.near, () => St.closer(0.85)); btn("－", x.far, () => St.closer(1.18)); icon(); if (matchMedia("(prefers-reduced-motion: reduce)").matches) { P.on = false; P.t = first; St.at(first); icon(); }
+  btn("⟳", x.around, () => { St.yaw += Math.PI / 2; }); btn("＋", x.near, () => St.closer(0.85)); btn("－", x.far, () => St.closer(1.18)); icon(); if (matchMedia("(prefers-reduced-motion: reduce)").matches) { P.on = false; P.t = first; St.at(first); icon(); }
   let seen = true; const io = new IntersectionObserver(es => { seen = es[0].isIntersecting; }); io.observe(view); let was = performance.now();
   const step = now => {
     if (P.over || !view.isConnected) { io.disconnect(); return; } const dt = Math.min(0.05, (now - was) / 1000); was = now;
