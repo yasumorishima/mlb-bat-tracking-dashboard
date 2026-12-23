@@ -56,8 +56,8 @@ class Stage {
   }
   closer(k) { this.zoom = clamp(this.zoom * k, 0.5, 1.7); this.cut = true; this.draw(0); }
   /* list: [{o: Swing.make(row), color, plain: true for the average}]; together: everybody at one plate (two players). */
-  load(list, view, { cols = list.length, rows = 1, gap = 9 } = {}) {
-    this.live.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); } }); this.live.clear(); this.view = view; this.race = W.race(list.map(q => q.o)); this.D = view === "speed" ? this.race.end : Math.max(...list.map(q => q.o.T1)); this.held = view !== "speed"; this.gap = gap; this.cols = cols; this.rows = rows; this.size();
+  load(list, view, { cols = list.length, rows = 1, gap = 9, near = 0 } = {}) {
+    this.live.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); } }); this.live.clear(); this.view = view; this.race = W.race(list.map(q => q.o)); this.D = view === "speed" ? this.race.end : Math.max(...list.map(q => q.o.T1)); this.held = view !== "speed"; this.gap = gap; this.near = near; this.cols = cols; this.rows = rows; this.size();
     const from = this.from = -list[0].o.side; // seen from the side, the players stand one behind the other
     this.lanes = list.map((q, i) => { const row = Math.floor(i / cols), n = Math.min(cols, list.length - row * cols), k = (i - row * cols - (n - 1) / 2) * this.gap, L = view === "angle" ? this.lane(q, 0, k * from) : this.lane(q, -k, 0); L.row = row; return L; }); this.yaw = this.pitch = 0; this.zoom = 1; this.cut = true; this.at(0);
   }
@@ -94,10 +94,10 @@ class Stage {
   camera(dt) {
     const n = this.cols, w = (n - 1) * this.gap, asp = this.cam.aspect, H = Math.tan(this.cam.fov * RAD / 2), fit = (wide, tall) => Math.max(wide / 2 / (H * asp), tall / 2 / H), one = this.lanes[0] ? this.lanes[0].o.side : -1, same = this.lanes.every(l => l.o.side === one) ? one : 0;
     let look, a, up, d;
-    if (this.view === "angle") { look = [0, 1.2, 3.4]; a = this.from * Math.PI / 2; up = 0.07; d = fit(w + 11, 8.4) + 3; }
-    else if (this.view === "tilt") { look = [0, 1, 3.7]; a = 0; up = 0.06; d = fit(w + 11, 9.2); }
-    else if (this.view === "place") { look = [0, 0.2, 1.4]; a = 0; up = 1.02; d = fit(w + 9.5, 9.5) + 3; }
-    else { look = [0, 1, n > 1 ? 3.7 : 3.4]; a = n > 1 ? 0.12 : -same * 0.55; up = 0.24; d = fit(w + 9, 8.8); }
+    if (this.view === "angle") { look = [0, 1.2, 3.4]; a = this.from * Math.PI / 2; up = 0.07; d = fit(w + 11 - this.near, 8.4) + 3; }
+    else if (this.view === "tilt") { look = [0, 1, 3.7]; a = 0; up = 0.06; d = fit(w + 11 - this.near, 9.2); }
+    else if (this.view === "place") { look = [0, 0.2, 1.4]; a = 0; up = 1.02; d = fit(w + 9.5 - this.near, 9.5) + 3; }
+    else { look = [0, 1, n > 1 ? 3.7 : 3.4]; a = n > 1 ? 0.12 : -same * 0.55; up = 0.24; d = fit(w + 9 - this.near, 8.8); }
     a += this.yaw; up = clamp(up + this.pitch, 0.02, 1.45); d *= this.zoom * 1.04; const L = v3(...look), E = v3(look[0] + d * Math.sin(a) * Math.cos(up), look[1] + d * Math.cos(a) * Math.cos(up), Math.max(0.5, look[2] + d * Math.sin(up))), k = this.cut ? 1 : 1 - Math.exp(-dt * 5); this.cut = false; this.eye.lerp(E, k); this.look.lerp(L, k); this.cam.position.copy(this.eye); this.cam.lookAt(this.look);
   }
   draw(dt = 0.016) { if (!this.host || !this.lanes.length) return; this.camera(dt); const w = this.host.clientWidth, h = this.host.clientHeight / this.rows; this.r.setScissorTest(this.rows > 1);

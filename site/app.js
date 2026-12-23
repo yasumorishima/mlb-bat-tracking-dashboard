@@ -275,10 +275,10 @@ async function swing3d(host, list, v) {
   const P = play3d = { over: false, t: 0, on: true, rate: 1 / Swing.SLOW, wait: 0, froze: false }, btn = (txt, label, f) => { const b = el("button", "", txt); b.type = "button"; b.setAttribute("aria-label", label); b.onclick = f; ctl.append(b); return b; };
   let St; try { St = (await import("./stage.js")).stage(); } catch (e) { if (!P.over) { view.classList.add("no"); view.innerHTML = `<p>${esc(x.no3d)}</p>`; ctl.remove(); } return; }
   if (P.over) return;
-  const slim = view.clientWidth < 520, per = Math.min(list.length, slim ? 3 : 4), cols = list.length > per && list.length <= per * 2 ? Math.ceil(list.length / 2) : per, rows = Math.ceil(list.length / cols);
+  const slim = view.clientWidth < 520, per = Math.min(list.length, slim ? (list.length > 4 ? 3 : 2) : 4), cols = list.length > per && list.length <= per * 2 ? Math.ceil(list.length / 2) : per, rows = Math.ceil(list.length / cols);
   const short = n => (!slim || n === x.avgMan ? n : /[ァ-ヶ]/.test(n) ? n.split("・").pop() : /[一-龠]/.test(n) ? n : n.replace(/^\S+\s+/, "")); // the family name on a phone
   const os = list.map(g => ({ o: Swing.make(g.q), color: g.color }));
-  view.style.aspectRatio = String((slim ? (cols > 2 ? 1.5 : cols > 1 ? 1.2 : 1) : cols > 3 ? 2.7 : 2.05) / rows); St.move(view); St.load(os, v, { cols, rows, gap: slim ? 7.2 : 9 }); view.dataset.ready = "1"; P.St = St;
+  view.style.aspectRatio = String((slim ? (cols > 2 ? 1.25 : cols > 1 ? 1.12 : 1) : cols > 3 ? 2.7 : 2.05) / rows); St.move(view); St.load(os, v, { cols, rows, gap: slim ? 6.6 : 9, near: slim ? 2.4 : 0 }); view.dataset.ready = "1"; P.St = St;
   const tags = $(".tags3", view), cap = $(".cap3", view); list.forEach(g => tags.append(el("span", "", `<b><i style="background:${g.color}"></i>${esc(short(g.name))}</b>${esc(valueOf(v, g.q))}`)));
   St.after = () => { if (P.over) return; const w = view.clientWidth; const put = []; [...tags.children].forEach((e, i) => { // over the head, one step up when two names would touch
     const o = os[i].o, [a, b, top] = St.spot(i, [o.body[0], o.body[1], 7]), k = e.offsetWidth, h = e.offsetHeight, X = Math.max(4, Math.min(w - k - 4, a - k / 2)); let Y = Math.max(top + 4, b - h);
