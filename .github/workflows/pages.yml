@@ -1,6 +1,6 @@
 name: Pages
 
-# The static site (GitHub Pages): site/ (HTML/JS, Plotly) + data built by site_build/build.py
+# The static site (GitHub Pages): site/ (HTML/JS, three.js) + data built by site_build/build.py
 # from Baseball Savant (savant-extras) and the MLB Stats API with the app's own functions
 # (bat_core.py). Rebuilt on every change to the site or the code it imports, and weekly so a
 # new season's data appears by itself. A fetch error or a short table fails the build, and
