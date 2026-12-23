@@ -28,6 +28,9 @@ def make(seed: int = 7) -> dict:
         "attack_angle": rng.normal(10, 4, n), "attack_direction": rng.normal(0, 3, n),
         "ideal_attack_angle_rate": rng.uniform(0.3, 0.7, n), "competitive_swings": rng.integers(50, 900, n),
     })
+    more = np.random.default_rng(seed + 1)                 # own generator: the numbers above stay as they were
+    bat["avg_batter_x_position"], bat["avg_batter_y_position"] = more.normal(27.5, 2.4, n), more.normal(28, 3.6, n)
+    bat["avg_intercept_y_vs_plate"] = more.normal(3, 4.5, n)
     # every roster name also pitches (as "First Last" in the Stats API), so WBC pitching is filled
     pnames = [f"{nm.split(', ', 1)[1]} {nm.split(', ', 1)[0]}" for nm in names[: n // 2] if ", " in nm]
     pn = len(pnames)

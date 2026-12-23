@@ -3,16 +3,17 @@
  * The address (#rank?y=2026&m=…) holds what is on screen, so a view can be shared and Back works. */
 "use strict";
 const C = BTCalc, G = BTCharts, { TX, TEAM_JA, COUNTRY_JA, PLAYER_JA } = BTText, esc = G.esc;
-const COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]; // fixed order (validated palette)
+const COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"], AVG = "#aeb7c6"; // fixed order (palette validated on the dark surface)
+const VIEWS = ["speed", "angle", "tilt", "place"], KMH = 1.609344;
 const BAT = ["avg_bat_speed", "ideal_attack_angle_rate", "attack_angle", "swing_tilt"], PIT = ["ERA", "FIP", "K/9", "BB/9"];
 const NEUTRAL = new Set(["attack_angle", "swing_tilt"]), LOW_GOOD = new Set(["ERA", "FIP", "BB/9"]);
 const MIN = { bat: [50, 200, 400, 800], pit: [20, 50, 100, 162] }, SHOW = [10, 20, 50];
-const PAGES = ["rank", "compare", "team", "wbc"];
-const FIRST = { bat: [660271, 592450, 691406], pit: [808967, 694973, 669373] }; // Ohtani, Judge, Caminero / Yamamoto, Skenes, Skubal
-const DEF = { page: "rank", y: null, k: "bat", m: "avg_bat_speed", o: "0", hand: "", t: "", c: "", minb: 200, minp: 50, n: 20, f: "", b: "", p: "", v: "all", tm: "", ls: "", w: "" };
+const PAGES = ["compare", "rank", "team", "wbc"];
+const FIRST = { bat: [660271, 592450], pit: [808967, 694973, 669373] }; // Ohtani, Judge / Yamamoto, Skenes, Skubal
+const DEF = { page: "compare", v3: "speed", av: 1, y: null, k: "bat", m: "avg_bat_speed", o: "0", hand: "", t: "", c: "", minb: 200, minp: 50, n: 20, f: "", b: "", p: "", v: "all", tm: "", ls: "", w: "" };
 let S = Object.assign({}, DEF), COMMON = null, lang = "ja", hideTip = () => {};
 const SEASONS = {};
-try { lang = localStorage.getItem("bt_lang") || ((navigator.language || "").startsWith("ja") ? "ja" : "en"); } catch (e) { /* storage blocked */ }
+try { lang = localStorage.getItem("bt_lang") || "ja"; } catch (e) { /* storage blocked */ }
 if (!TX[lang]) lang = "en";
 const t = () => TX[lang], ja = () => lang === "ja";
 const $ = (s, el = document) => el.querySelector(s);
@@ -20,9 +21,11 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 
 // ── Values and names ─────────────────────────────────────────────────────────
 const DEC = { ERA: 2, FIP: 2, "K/9": 1, "BB/9": 1 };
+const shown = (m, v) => (m === "avg_bat_speed" && ja() && C.ok(v) ? v * KMH : v); // Japanese readers get km/h
 function num(m, v, unit) { // a value as shown
   if (!C.ok(v)) return t().dash;
-  const s = m === "ideal_attack_angle_rate" ? (v * 100).toFixed(1) : v.toFixed(DEC[m] === undefined ? 1 : DEC[m]);
+  const s = m === "ideal_attack_angle_rate" ? (v * 100).toFixed(1) : shown(m, v).toFixed(DEC[m] === undefined ? 1 : DEC[m]);
+  if (m === "avg_bat_speed" && unit && ja()) return `時速${s} km`;
   return s + (unit ? t().m[m].u : t().m[m].u === "%" || t().m[m].u === "°" ? t().m[m].u : "");
 }
 function diff(m, d) { // signed difference; 0 after rounding has no sign
@@ -72,6 +75,7 @@ function fromHash() {
   if (!(s.t in TEAM_JA)) s.t = "";
   if (!COMMON.countries.includes(s.c)) s.c = "";
   if (!["all", "build"].includes(s.v)) s.v = "all";
+  if (!VIEWS.includes(s.v3)) s.v3 = "speed";
   return s;
 }
 async function go(patch, opt = {}) { // change something and redraw
@@ -119,7 +123,7 @@ let resizers = [];
 function draw(opt = {}) {
   hideTip();
   const keep = opt.focus, open = [...document.querySelectorAll("#page details[open][data-k]")].map(d => d.dataset.k), sameP = $("#page").dataset.p === S.page;
-  resizers = [];
+  resizers = []; stop3d();
   chrome();
   const p = $("#page"); p.innerHTML = ""; p.dataset.p = S.page;
   ({ rank: pageRank, compare: pageCompare, team: pageTeam, wbc: pageWbc })[S.page](p);
@@ -180,6 +184,7 @@ function finder(label, ph, players, on) { // type a name (Latin without accents,
 }
 function details(key, title, open) { const d = el("details"), b = el("div", "dbody"); d.dataset.k = key; d.open = !!open; d.append(el("summary", "", esc(title)), b); return [d, b]; }
 function headline(pre, name, sub, body) { return el("div", "head", `<p>${esc(pre)}</p><h1>${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ""}</h1><p class="big">${body}</p>`); }
+const how3d = () => { const [d, b] = details("how3d", t().how3dT); b.append(note(t().how3d)); return d; };
 const note = s => el("p", "note", esc(s));
 const placeText = (st, m) => (NEUTRAL.has(m) ? t().rankOfN : t().rankOf)(st.rank, st.of);
 function table(cols, rows, cls) { // cols: [text, left?]; rows: [[html...], class]
@@ -200,8 +205,9 @@ function pageRank(p) {
   if (top.length) {
     const b = top[0];
     p.append(headline(`${x.headIn(S.y, scope.join(ja() ? "・" : ", "))}${ja() ? x.head[m][flip ? 1 : 0] : x.head[m][flip ? 1 : 0].replace(/^The/, "the").replace(/^(Most|Least)/, s => s.toLowerCase())}`, pname(b), tname(b.team),
-      `<b>${esc(num(m, b[m], true))}</b>${m === "avg_bat_speed" ? esc(x.kmh(b[m])) : ""}${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b[m] - avg)))}`));
+      `<b>${esc(num(m, b[m], true))}</b>${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b[m] - avg)))}`));
   }
+  if (top.length && !K.pit) p.append(goto3d(x.see3d, top.slice(0, 3).map(q => q.id), VIEW_OF[m]));
   p.append(metric(K.ms, m, (v, o) => go({ m: v, o: "0" }, o)), note(x.m[m].d));
   // filters
   const on = scope.concat(K.min !== DEF[K.pit ? "minp" : "minb"] ? [x.over(K.min, K.pit)] : []);
@@ -224,13 +230,13 @@ function pageRank(p) {
   p.append(tools);
   if (!top.length) { p.append(el("p", "alert", esc(x.nobody))); if (!found) return; }
   const line = q => { const st = C.standing(list, q, m, small);
-    return { id: q.id, rank: st ? st.rank : "", label: pname(q), sub: tname(q.team), value: q[m], text: num(m, q[m]), on: found && q.id === found.id,
+    return { id: q.id, rank: st ? st.rank : "", label: pname(q), sub: tname(q.team), value: shown(m, q[m]), text: num(m, q[m]), on: found && q.id === found.id,
       tip: `${pname(q)}\n${x.m[m].n} ${num(m, q[m], true)}（${x.avg}${ja() ? "との差" : " diff."} ${diff(m, q[m] - avg)}）\n${amount(K, q)}` }; };
   const rows = top.map(line), extra = found && C.ok(found[m]) && !top.includes(found);
   if (extra) rows.push(line(found));
   const lp = el("div"); p.append(lp);
   const pick = id => { const key = K.pit ? "p" : "b", cur = picked(K).filter(i => i !== id); go({ page: "compare", [key]: [id].concat(cur).slice(0, 6).join(".") }); scrollTo(0, 0); };
-  G.lollipop(lp, { rows, avg, avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: pick });
+  G.lollipop(lp, { rows, avg: shown(m, avg), avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: pick });
   if (extra && top.length) { const r = lp.querySelectorAll("button.lp-row"); r[r.length - 1].before(el("div", "lp-sep")); }
   p.append(note(`${x.avgNote(base.length, K.min, K.pit)}${ja() ? "" : " "}${x.tapHint}`));
   if (extra && found[K.amt] < K.min) p.append(note(`${pname(found)}: ${amount(K, found)}${ja() ? "。" : ". "}${x.below}`));
@@ -247,28 +253,89 @@ function picked(K) { // ids chosen for this kind; the first view shows a few wel
   if (s) return s.split(".").map(Number).filter(Boolean).slice(0, 6);
   return FIRST[S.k].filter(i => K.all.some(q => q.id === i));
 }
+function goto3d(text, ids, v3) { const b = el("button", "b3", `<i></i>${esc(text)}`); b.type = "button"; b.onclick = () => { go({ page: "compare", k: "bat", b: ids.join("."), v3 }); scrollTo(0, 0); }; return b; }
+const VIEW_OF = { avg_bat_speed: "speed", ideal_attack_angle_rate: "angle", attack_angle: "angle", swing_tilt: "tilt" };
+function average(base) { return Object.assign({ id: 0, side: "R" }, Object.fromEntries(BAT.concat("attack_direction", "stand_x", "stand_y", "contact_y").map(m => [m, C.mean(base.map(q => q[m]))]))); }
+/* One sentence for what the picture shows, and the value over each head. */
+const cmOf = inch => Math.round(Math.abs(inch) * 2.54), inOf = inch => Math.abs(inch).toFixed(1);
+function valueOf(v, q) {
+  const x = t(); if (v === "speed") return num("avg_bat_speed", q.avg_bat_speed, true); if (v === "angle") return x.upBy(num("attack_angle", q.attack_angle, true)); if (v === "tilt") return num("swing_tilt", q.swing_tilt, true);
+  return x.front(ja() ? `${cmOf(q.contact_y)} cm` : `${inOf(q.contact_y)} in`, q.contact_y >= 0);
+}
+function sentence(v, a, avg) { // about the first player, against the average
+  const x = t(), n = pname(a); if (v === "speed") { const d = a.avg_bat_speed - avg.avg_bat_speed; return x.sSpeed(n, diff("avg_bat_speed", d).slice(1), Math.abs(d) < 0.05 ? 0 : Math.sign(d)); }
+  if (v === "angle") return x.sAngle(n, Math.round(a.ideal_attack_angle_rate * 10)); if (v === "tilt") { const d = a.swing_tilt - avg.swing_tilt; return x.sTilt(n, diff("swing_tilt", d).slice(1), Math.abs(d) < 0.5 ? 0 : Math.sign(d)); }
+  const d = a.contact_y - avg.contact_y; return x.sPlace(n, ja() ? `${cmOf(d)} cm` : `${inOf(d)} in`, Math.abs(d) < 0.4 ? 0 : Math.sign(d));
+}
+let play3d = null;
+function stop3d() { if (play3d) { play3d.over = true; play3d = null; } }
+/* The swings in 3D. list: [{q, color, name}]. The picture needs WebGL; without it the words and numbers stay. */
+async function swing3d(host, list, v) {
+  const x = t(), box = el("div", "stage3", `<div class="view"><div class="tags3" aria-hidden="true"></div><p class="cap3" hidden></p></div>`), view = box.firstChild, ctl = el("div", "ctl3"); host.append(box); box.append(ctl);
+  const P = play3d = { over: false, t: 0, on: true, rate: 1 / Swing.SLOW, wait: 0, froze: false }, btn = (txt, label, f) => { const b = el("button", "", txt); b.type = "button"; b.setAttribute("aria-label", label); b.onclick = f; ctl.append(b); return b; };
+  let St; try { St = (await import("./stage.js")).stage(); } catch (e) { if (!P.over) { view.classList.add("no"); view.innerHTML = `<p>${esc(x.no3d)}</p>`; ctl.remove(); } return; }
+  if (P.over) return;
+  const slim = view.clientWidth < 520, per = Math.min(list.length, slim ? 3 : 4), cols = list.length > per && list.length <= per * 2 ? Math.ceil(list.length / 2) : per, rows = Math.ceil(list.length / cols);
+  const short = n => (!slim || n === x.avgMan ? n : /[ァ-ヶ]/.test(n) ? n.split("・").pop() : /[一-龠]/.test(n) ? n : n.replace(/^\S+\s+/, "")); // the family name on a phone
+  const os = list.map(g => ({ o: Swing.make(g.q), color: g.color }));
+  view.style.aspectRatio = String((slim ? (cols > 2 ? 1.5 : cols > 1 ? 1.2 : 1) : cols > 3 ? 2.7 : 2.05) / rows); St.move(view); St.load(os, v, { cols, rows, gap: slim ? 7.2 : 9 }); view.dataset.ready = "1"; P.St = St;
+  const tags = $(".tags3", view), cap = $(".cap3", view); list.forEach(g => tags.append(el("span", "", `<b><i style="background:${g.color}"></i>${esc(short(g.name))}</b>${esc(valueOf(v, g.q))}`)));
+  St.after = () => { if (P.over) return; const w = view.clientWidth; const put = []; [...tags.children].forEach((e, i) => { // over the head, one step up when two names would touch
+    const o = os[i].o, [a, b, top] = St.spot(i, [o.body[0], o.body[1], 7]), k = e.offsetWidth, h = e.offsetHeight, X = Math.max(4, Math.min(w - k - 4, a - k / 2)); let Y = Math.max(top + 4, b - h);
+    for (const q of put) if (X < q[0] + q[2] + 4 && X + k + 4 > q[0] && Y < q[1] + h + 3 && Y + h + 3 > q[1]) Y = q[1] - h - 4 >= top + 4 ? q[1] - h - 4 : q[1] + h + 4; put.push([X, Y, k]); e.style.transform = `translate(${X}px,${Y}px)`; }); };
+  const first = St.race.first, lead = os.findIndex(z => z.o.T1 === first), many = list.length > 1 && v === "speed";
+  const say = () => { const f = P.wait > 0 && P.t < St.D; cap.hidden = !(f && many); if (f && many) cap.textContent = x.firstHit(list[lead].name); };
+  const pp = btn("", x.play, () => { if (!P.on && P.t >= St.D) P.t = 0, P.froze = false; P.on = !P.on; icon(); }), icon = () => { pp.textContent = P.on ? "⏸" : "▶"; pp.setAttribute("aria-label", P.on ? x.pause : x.play); };
+  const sk = el("input"); sk.type = "range"; sk.min = 0; sk.max = 1000; sk.value = 0; sk.setAttribute("aria-label", x.seek); sk.oninput = () => { P.on = false; P.wait = 0; P.froze = true; P.t = sk.value / 1000 * St.D; St.at(P.t); St.draw(0); say(); icon(); }; ctl.append(sk);
+  const real = btn(esc(x.real), x.real, () => { P.rate = P.rate === 1 ? 1 / Swing.SLOW : 1; real.classList.toggle("on", P.rate === 1); real.setAttribute("aria-pressed", String(P.rate === 1)); P.t = 0; P.froze = false; P.wait = 0; P.on = true; icon(); }); real.setAttribute("aria-pressed", "false");
+  btn("＋", x.near, () => St.closer(0.85)); btn("－", x.far, () => St.closer(1.18)); icon(); if (matchMedia("(prefers-reduced-motion: reduce)").matches) { P.on = false; P.t = first; St.at(first); icon(); }
+  let seen = true; const io = new IntersectionObserver(es => { seen = es[0].isIntersecting; }); io.observe(view); let was = performance.now();
+  const step = now => {
+    if (P.over || !view.isConnected) { io.disconnect(); return; } const dt = Math.min(0.05, (now - was) / 1000); was = now;
+    if (seen && P.on) {
+      if (P.wait > 0) { P.wait -= dt; if (P.wait <= 0 && P.t >= St.D) { if (v === "speed") { P.t = 0; P.froze = false; } else { P.on = false; icon(); } } }
+      else { const b = P.t; P.t = Math.min(St.D, P.t + dt * P.rate); if (many && !P.froze && b < first && P.t >= first && P.rate < 1) { P.t = first; P.froze = true; P.wait = 1.8; } else if (P.t >= St.D) P.wait = v === "speed" ? 1.4 : 0.05; }
+      St.at(P.t); sk.value = Math.round(P.t / St.D * 1000); say();
+    }
+    if (seen) St.draw(dt); requestAnimationFrame(step);
+  }; requestAnimationFrame(step); P.api = { P, St, seek: z => { P.on = false; P.wait = 0; P.froze = true; P.t = z * St.D; sk.value = z * 1000; St.at(P.t); St.cut = true; St.draw(0); say(); icon(); } };
+}
 function pageCompare(p) {
   const d = D(), K = kind(), x = t(), ids = picked(K), key = K.pit ? "p" : "b", set = (a, o) => go({ [key]: a.join(".") || "-" }, o);
   const got = ids.map((i, n) => ({ id: i, color: COLORS[n], q: K.all.find(z => z.id === i) })), have = got.filter(g => g.q);
-  const bar = el("div", "bar"); bar.append(season(), kinds());
-  p.append(bar, el("div", "head", `<h1>${esc(x.cmpTitle)}</h1>`));
-  const pk = el("div", "picked");
   const nm = g => (g.q ? pname(g.q) : other(g.id, K.pit));
+  if (!K.pit && have.length) {
+    const avg = average(pool(K)), v = S.v3, a = have[0].q;
+    p.append(el("div", "head hero", `<h1>${esc(sentence(v, a, avg))}</h1>`));
+    const list = have.map(g => ({ q: g.q, color: g.color, name: pname(g.q) })); if (S.av) list.push({ q: avg, color: AVG, name: x.avgMan });
+    const vs = seg(x.see, VIEWS.map(w => [w, x.views[w]]), v, (w, o) => go({ v3: w }, o), "seg views"); p.append(vs);
+    const host = el("div"); p.append(host); swing3d(host, list, v); p.append(el("p", "lead", esc(x.explain[v])), how3d());
+    if (v === "angle") p.append(el("div", "tens", have.map(g => { const n = Math.round(g.q.ideal_attack_angle_rate * 10); return `<div><span>${esc(pname(g.q))}</span><span class="balls" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < n ? "in" : ""}"></i>`).join("")}</span><b>${esc(x.ten(n))}</b></div>`; }).join("")));
+  } else p.append(el("div", "head", `<h1>${esc(K.pit ? x.cmpTitle : x.cmpEmpty0)}</h1>`));
+  if (K.pit && have.length) p.append(el("div", "tens nine", have.map(g => { const k = Math.round(g.q["K/9"]), b = Math.round(g.q["BB/9"]), r = Math.round(g.q.ERA); return `<div><span>${esc(pname(g.q))}</span><span class="balls" aria-hidden="true">${Array.from({ length: 27 }, (_, i) => `<i class="${i < k ? "k" : ""}"></i>`).join("")}</span><b>${esc(x.nine(k, b, r))}</b></div>`; }).join("")), note(x.nineNote));
+  // who is shown
+  const who = el("section", "who"); who.append(el("h2", "", esc(x.whoTitle))); p.append(who); const pk = el("div", "picked");
   got.forEach(g => { const s = el("span", "pill", `<i class="sw" style="background:${g.color}"></i>${esc(nm(g))}`), b = el("button", "", "×"); b.type = "button"; b.setAttribute("aria-label", `${x.remove} ${nm(g)}`); b.onclick = () => set(ids.filter(i => i !== g.id)); s.append(b); pk.append(s); });
-  p.append(pk);
-  if (ids.length < 6) p.append(finder(x.cmpAdd, `${x.cmpAdd}`, K.all.filter(q => !ids.includes(q.id)), (q, o) => set(ids.concat([q.id]), o))); else p.append(note(x.cmpFull));
+  if (!K.pit) { const s = el("label", "pill avg", `<input type="checkbox" data-f="avg"${S.av ? " checked" : ""}> ${esc(x.avgMan)}`); s.firstChild.onchange = e => go({ av: e.target.checked ? 1 : 0 }, { focus: "[data-f=avg]" }); pk.append(s); }
+  who.append(pk);
+  if (ids.length < 6) who.append(finder(x.cmpAdd, x.findPh, K.all.filter(q => !ids.includes(q.id)), (q, o) => set(ids.concat([q.id]), o))); else who.append(note(x.cmpFull));
+  if (!K.pit) { // ready-made groups
+    const base = pool(K), top = (m, n, small) => C.topN(base, m, n, small).map(q => q.id), J = [660271, 673548, 807799, 808959, 672960].filter(i => K.all.some(q => q.id === i)), sets = [[x.gJapan, J, "speed"], [x.gFast, top("avg_bat_speed", 3), "speed"], [x.gGap, top("avg_bat_speed", 1).concat(top("avg_bat_speed", 1, true)), "speed"], [x.gTilt, top("swing_tilt", 1).concat(top("swing_tilt", 1, true)), "tilt"], [x.gPlace, top("contact_y", 1).concat(top("contact_y", 1, true)), "place"]];
+    const g = el("div", "chips groups"); sets.filter(z => z[1].length).forEach(([n, a, v]) => { const b = el("button", a.join(".") === ids.join(".") && S.v3 === v ? "on" : "", esc(n)); b.type = "button"; b.onclick = () => { go({ b: a.join("."), v3: v }); scrollTo(0, 0); }; g.append(b); }); who.append(g);
+  }
+  const bar = el("div", "bar"); bar.append(season(), kinds()); who.append(bar);
   const miss = got.filter(g => !g.q);
   if (miss.length) p.append(el("p", "alert", esc(x.missing(S.y) + miss.map(nm).join(ja() ? "、" : ", "))));
   if (!have.length) { p.append(el("p", "alert", esc(x.cmpEmpty))); return; }
   const base = pool(K);
-  p.append(note(x.cmpNote(base.length, K.min, K.pit)));
+  p.append(el("h2", "", esc(x.whereTitle)), note(x.cmpNote(base.length, K.min, K.pit)));
   const cards = el("div", "cards"); p.append(cards);
   K.ms.forEach(m => {
     const c = el("section", "card", `<h3>${esc(x.m[m].n)}</h3><p class="note">${esc(x.m[m].d)}</p>`), avg = C.mean(base.map(q => q[m])); cards.append(c);
     const small = LOW_GOOD.has(m), ok = have.filter(g => C.ok(g.q[m])).sort((a, b) => (small ? 1 : -1) * (a.q[m] - b.q[m]));
     const rk = g => placeText(C.standing(base, g.q, m, small), m);
-    chart(c, e => G.strip(e, { all: base.map(q => q[m]).filter(C.ok), avg, avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, label: x.m[m].n,
-      marks: ok.map(g => ({ value: g.q[m], color: g.color, tip: `${pname(g.q)}\n${num(m, g.q[m], true)}\n${rk(g)}` })) }));
+    chart(c, e => G.strip(e, { all: base.map(q => shown(m, q[m])).filter(C.ok), avg: shown(m, avg), avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, label: x.m[m].n,
+      marks: ok.map(g => ({ value: shown(m, g.q[m]), color: g.color, tip: `${pname(g.q)}\n${num(m, g.q[m], true)}\n${rk(g)}` })) }));
     c.append(el("div", "st-rows", ok.map(g => `<div><i class="sw" style="background:${g.color}"></i><span>${esc(pname(g.q))}</span><b>${esc(num(m, g.q[m]))}</b><span>${esc(rk(g))}</span></div>`).join("")));
   });
   const under = have.filter(g => g.q[K.amt] < K.min);
@@ -277,9 +344,9 @@ function pageCompare(p) {
   p.append(el("h2", "", esc(x.monthly)));
   const months = d.monthly_avg.map(r => r[0]);
   p.append(el("div", "legend", have.map(g => `<span><i class="sw" style="background:${g.color}"></i>${esc(pname(g.q))}</span>`).join("") + `<span><i class="sw line"></i>${esc(x.avg)}</span>`));
-  const series = have.map(g => { const by = new Map(d.month.filter(r => r.id === g.id).map(r => [r.month, r.avg_bat_speed])), v = months.map(k => (by.has(k) ? by.get(k) : null));
-    return { name: pname(g.q), color: g.color, values: v, tips: v.map((z, i) => `${pname(g.q)} ${x.month(months[i])}\n${num("avg_bat_speed", z, true)}`) }; });
-  chart(p, e => G.lines(e, { months, avg: d.monthly_avg.map(r => r[1]), series, monthText: x.month, label: x.monthly }));
+  const series = have.map(g => { const by = new Map(d.month.filter(r => r.id === g.id).map(r => [r.month, r.avg_bat_speed])), v = months.map(k => (by.has(k) ? shown("avg_bat_speed", by.get(k)) : null));
+    return { name: pname(g.q), color: g.color, values: v, tips: v.map((z, i) => `${pname(g.q)} ${x.month(months[i])}\n${num("avg_bat_speed", by.get(months[i]), true)}`) }; });
+  chart(p, e => G.lines(e, { months, avg: d.monthly_avg.map(r => shown("avg_bat_speed", r[1])), series, monthText: x.month, label: x.monthly }));
   p.append(note(x.monthlyNote));
 }
 function other(id, pit) { // the name of a player who has no row this season, from a season already loaded
@@ -295,11 +362,11 @@ function pageTeam(p) {
   if (S.v === "build") { buildTeam(p, d, x); return; }
   const m = BAT.includes(S.m) ? S.m : "avg_bat_speed", avg = d.roster_avg[m];
   const ts = C.stableSortBy(d.teams, r => -r.values[m]), b = ts[0];
-  p.append(headline(x.teamHead(S.y, m), tname(b.team), "", `<b>${esc(num(m, b.values[m], true))}</b>${m === "avg_bat_speed" ? esc(x.kmh(b.values[m])) : ""}${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b.values[m] - avg)))}`));
+  p.append(headline(x.teamHead(S.y, m), tname(b.team), "", `<b>${esc(num(m, b.values[m], true))}</b>${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b.values[m] - avg)))}`));
   p.append(metric(BAT, m, (v, o) => go({ m: v, k: "bat" }, o)), note(x.m[m].d));
   const lp = el("div"); p.append(lp);
-  G.lollipop(lp, { cls: "team", avg, avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: id => go({ v: "build", tm: ts[id].team, ls: "" }).then(() => scrollTo(0, 0)),
-    rows: ts.map((r, i) => ({ id: i, rank: i + 1, label: tname(r.team), value: r.values[m], text: num(m, r.values[m]), tip: `${tname(r.team)}\n${num(m, r.values[m], true)}\n${x.avg}${ja() ? "との差" : " diff."} ${diff(m, r.values[m] - avg)}` })) });
+  G.lollipop(lp, { cls: "team", avg: shown(m, avg), avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: id => go({ v: "build", tm: ts[id].team, ls: "" }).then(() => scrollTo(0, 0)),
+    rows: ts.map((r, i) => ({ id: i, rank: i + 1, label: tname(r.team), value: shown(m, r.values[m]), text: num(m, r.values[m]), tip: `${tname(r.team)}\n${num(m, r.values[m], true)}\n${x.avg}${ja() ? "との差" : " diff."} ${diff(m, r.values[m] - avg)}` })) });
   p.append(note(x.teamNote));
   p.append(el("h2", "", esc(x.scTitle)), note(x.scNote));
   const both = d.teams.filter(r => C.ok(r.pit_score));
@@ -332,11 +399,12 @@ function buildTeam(p, d, x) {
   const mean = Object.fromEntries(BAT.map(m => [m, C.mean(uniq.map(q => q[m]))]));
   const w = table([[esc(x.pos), 1], [esc(x.player), 1]].concat(BAT.map(m => [esc(x.m[m].s)])),
     C.POSITIONS.map((o, i) => [[o, `<span data-s="${i}"></span>`].concat(BAT.map(m => esc(num(m, byId.get(slots[i])[m]))))]).concat([
-      [["", esc(x.lineupAvg(uniq.length))].concat(BAT.map(m => { const z = mean[m] - d.roster_avg[m]; return `${esc(num(m, mean[m]))}<span class="d ${z >= 0 ? "up" : "dn"}">${esc(diff(m, z).replace(/\smph|ポイント|\spoints/, ""))}</span>`; })), "sum"],
+      [["", esc(x.lineupAvg(uniq.length))].concat(BAT.map(m => { const z = mean[m] - d.roster_avg[m]; return `${esc(num(m, mean[m]))}<span class="d ${z >= 0 ? "up" : "dn"}">${esc(diff(m, z).replace(/\smph|ポイント|\spoints|時速|\skm/g, ""))}</span>`; })), "sum"],
       [["", esc(x.league)].concat(BAT.map(m => esc(num(m, d.roster_avg[m])))), "ref"]]));
   const opts = players.map(q => [q.id, pname(q)]);
   w.querySelectorAll("[data-s]").forEach(s => { const i = Number(s.dataset.s); s.replaceWith(sel(C.POSITIONS[i], opts, slots[i], (v, o) => { const n = slots.slice(); n[i] = Number(v); go({ tm, ls: n.join(".") }, Object.assign({ replace: true }, o)); }, true)); });
   w.classList.add("build"); p.append(w);
+  p.append(goto3d(x.team3d, uniq.slice(0, 6).map(q => q.id), "speed"));
   if (slots.join() !== first.join()) { const b = el("button", "linkb", esc(x.back)); b.type = "button"; b.onclick = () => go({ ls: "" }); p.append(b); }
   BAT.forEach(m => p.append(note(`${x.m[m].s === x.m[m].n ? x.m[m].n : `${x.m[m].s}（${x.m[m].n}）`.replace("（", ja() ? "（" : " (").replace("）", ja() ? "）" : ")")}${ja() ? "：" : ": "}${x.m[m].d}`)));
 }
@@ -359,6 +427,7 @@ function pageWbc(p) {
     const b = el("div", "dbody"); e.append(b);
     const list = a => a.map(q => esc(pname(q))).join(ja() ? "、" : ", ") || x.dash;
     b.innerHTML = `<p><b>${esc(x.batters)}</b> ${list(W.cb[c])}</p><p><b>${esc(x.pitchers)}</b> ${list(W.cp[c])}</p>`;
+    b.append(goto3d(x.nation3d, C.topN(W.cb[c], "avg_bat_speed", 6).map(q => q.id), "speed"));
     if (ids[c].bat.length > 1) {
       b.append(el("p", "", `<b>${esc(x.wbcPick)}</b>`), note(x.wbcPickNote));
       const g = el("div", "chk"), cur = mine ? own : [];
@@ -392,4 +461,5 @@ async function boot() {
   addEventListener("popstate", () => { S = fromHash(); show(); });
   await show();
 }
+globalThis.show3d = () => play3d && play3d.api; // for the checks and the README pictures
 addEventListener("DOMContentLoaded", boot);

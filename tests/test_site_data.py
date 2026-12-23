@@ -9,6 +9,7 @@ import json
 import math
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -213,3 +214,14 @@ def test_build_refuses_small_tables(raw, monkeypatch):
         build.check_sizes(YEAR, dict(raw, monthly=raw["monthly"].head(10)))
     with pytest.raises(SystemExit):
         build.check_sizes(YEAR, dict(raw, monthly=raw["monthly"].assign(month=3)))
+
+
+def test_swings_move_as_measured(data):
+    """site/swing.js: at contact the bat has the measured speed, direction, tilt and place, for every batter."""
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "season.json"
+        f.write_text(json.dumps(data), encoding="utf-8")
+        out = subprocess.run(["node", str(ROOT / "tests" / "site_swing_check.js"), str(f)], capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr

@@ -37,6 +37,8 @@ from wbc_rosters import WBC_ROSTERS  # noqa: E402
 
 YEARS = [2026, 2025, 2024]          # the app's season choices, same order
 METRICS = list(bat_core.BATTING_METRICS)   # avg_bat_speed, attack_angle, ideal_attack_angle_rate, swing_tilt
+# where the batter stands and where the bat meets the ball (inches), for the 3D swing (site/swing.js)
+PLACE = {"attack_direction": "attack_direction", "stand_x": "avg_batter_x_position", "stand_y": "avg_batter_y_position", "contact_y": "avg_intercept_y_vs_plate"}
 P_METRICS = list(bat_core.PITCHING_METRICS)  # ERA, FIP, K/9, BB/9
 
 # Smallest table a finished season has had (measured 2026-12-04 on 2024-2026: batters 561-587,
@@ -173,6 +175,8 @@ def season_data(year: int, raw: dict[str, pd.DataFrame]) -> dict:
     lookup = team_lookup(raw["hitting"], raw["pitching_stats"])
     df_batter = raw["bat"].copy()
     df_batter["team"] = df_batter["id"].map(lookup).fillna("—")
+    for k, col in PLACE.items():
+        df_batter[k] = df_batter[col].round(3)
     df_pitch = bat_core.pitching_table(raw["pitching_stats"])
     roster_df = bat_core.team_roster(raw["bat"], raw["hitting"])
 
@@ -186,7 +190,7 @@ def season_data(year: int, raw: dict[str, pd.DataFrame]) -> dict:
 
     return {
         "year": year,
-        "batters": _table(df_batter, ["id", "name", "side", "team"] + METRICS + ["competitive_swings"]),
+        "batters": _table(df_batter, ["id", "name", "side", "team"] + METRICS + ["competitive_swings", *PLACE]),
         "pitching": _table(df_pitch, ["id", "Name", "name_lf", "Team"] + P_METRICS + ["IP"]),
         "roster": _table(roster_df, ["id", "Team", "wRC+"]),
         "roster_avg": {k: _num(roster_df[k].mean()) for k in METRICS},
