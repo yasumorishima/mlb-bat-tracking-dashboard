@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const DIR = process.argv[2], URL = process.argv[3] || 'https://yasumorishima.github.io/mlb-bat-tracking-dashboard/';
 (async () => {
   const b = await chromium.launch();
-  const p = await b.newPage({ viewport: { width: 1000, height: 720 }, locale: 'ja-JP' });
+  const p = await b.newPage({ viewport: { width: 1000, height: 720 }, locale: 'ja-JP', colorScheme: 'dark' });
   const film = async (n, hash, zs) => {
     await p.goto(URL + hash); await p.reload(); await p.waitForFunction(() => window.show3d && show3d(), null, { timeout: 60000 });
     for (let i = 0; i < zs.length; i++) { await p.evaluate(z => show3d().seek(z), zs[i]); await p.screenshot({ path: `${DIR}/f_${n}_${String(i).padStart(2, '0')}.png` }); }

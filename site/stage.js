@@ -32,19 +32,24 @@ const rnd = (n => () => (n = (n * 16807) % 2147483647) / 2147483647)(20260401);
 const line = (pts, r, color, o) => new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), Math.max(8, pts.length * 2), r, 8), flatM(color, o));
 function arrow(from, dir, len, color) { const g = new T.Group(), d = dir.clone().normalize(), b = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, len - 0.4, 10), flatM(color)), h = new T.Mesh(new T.ConeGeometry(0.17, 0.42, 14), flatM(color)); b.position.y = (len - 0.4) / 2; h.position.y = len - 0.2; g.add(b, h); g.position.copy(from); g.quaternion.setFromUnitVectors(UP, d); return g; }
 
+const sky = (a, b, c0, m) => canvas(4, 256, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, a); g.addColorStop(m, b); g.addColorStop(1, c0); c.fillStyle = g; c.fillRect(0, 0, w, h); });
+// the ballpark follows the page: night game on the dark page, day game on the light one
+const day = () => document.documentElement.dataset.theme === "light";
 class Stage {
   constructor() {
     this.r = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); this.el = this.r.domElement;
     const s = this.s = new T.Scene(); this.cam = new T.PerspectiveCamera(34, 1.6, 0.3, 400); this.look = new T.Vector3(); this.eye = new T.Vector3(); this.lanes = []; this.view = "speed"; this.yaw = this.pitch = 0; this.zoom = 1; this.t = 0; this.on = false;
-    s.background = canvas(4, 256, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#0a1022"); g.addColorStop(0.5, "#1a2c55"); g.addColorStop(1, "#101a33"); c.fillStyle = g; c.fillRect(0, 0, w, h); }); s.fog = new T.Fog("#1b3a34", 60, 190);
-    s.add(new T.HemisphereLight("#e8efff", "#58634c", 2)); const sun = new T.DirectionalLight("#fff3d8", 2); sun.position.set(-18, 40, -30); s.add(sun); const back = new T.DirectionalLight("#8fb4ff", 1); back.position.set(20, 25, 35); s.add(back);
+    s.fog = new T.Fog("#1b3a34", 60, 190);
+    const up = new T.HemisphereLight("#e8efff", "#58634c", 2); s.add(up); const sun = new T.DirectionalLight("#fff3d8", 2); sun.position.set(-18, 40, -30); s.add(sun); const back = new T.DirectionalLight("#8fb4ff", 1); back.position.set(20, 25, 35); s.add(back);
     const grass = canvas(512, 512, (c, w, h) => { c.fillStyle = "#2f7a3b"; c.fillRect(0, 0, w, h); c.fillStyle = "#2a6f36"; c.fillRect(0, 0, w / 2, h); for (let i = 0; i < 9000; i++) { c.fillStyle = i % 2 ? "rgba(255,255,255,.03)" : "rgba(0,0,0,.05)"; c.fillRect(rnd() * w, rnd() * h, 1, 2); } }); grass.wrapS = grass.wrapT = T.RepeatWrapping; grass.repeat.set(16, 16);
     const f = new T.Mesh(new T.CircleGeometry(130, 48), lam("#fff", { map: grass })); f.rotation.x = -Math.PI / 2; f.position.y = -0.02; s.add(f); 
     // wall and stands around, far away
-    const crowd = canvas(1024, 256, (c, w, h) => { c.fillStyle = "#141c30"; c.fillRect(0, 0, w, h); const k = ["#e9e4da", "#c9d3e6", "#d4574c", "#3f6fc4", "#f0c14b", "#8d99b3", "#5b6780"]; for (let y = 6; y < h; y += 13) for (let x = 3; x < w; x += 8) { if (rnd() < 0.15 || x % 256 < 12) continue; c.fillStyle = "#b98f70"; c.fillRect(x + 2, y - 1, 3, 3); c.fillStyle = k[Math.floor(rnd() * k.length)]; c.fillRect(x, y + 2, 7, 7); } }); crowd.wrapS = T.RepeatWrapping; crowd.repeat.set(9, 1);
-    const ring = (r0, r1, z0, z1, m) => { const g = new T.CylinderGeometry(r1, r0, z1 - z0, 72, 1, true), q = new T.Mesh(g, m); q.position.y = (z0 + z1) / 2; s.add(q); }; const B2 = { side: T.BackSide, fog: false };
-    ring(118, 118, 0, 9, flatM("#17406b", B2)); ring(118.1, 118.6, 9, 9.7, flatM("#ffd23f", B2)); ring(119, 152, 9.6, 40, flatM("#8b94ab", { ...B2, map: crowd })); ring(152, 152, 40, 45, flatM("#1f3157", B2)); ring(152, 185, 45, 72, flatM("#5a647d", { ...B2, map: crowd }));
+    const stands = base => { const x = canvas(1024, 256, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); const k = ["#e9e4da", "#c9d3e6", "#d4574c", "#3f6fc4", "#f0c14b", "#8d99b3", "#5b6780"]; for (let y = 6; y < h; y += 13) for (let x = 3; x < w; x += 8) { if (rnd() < 0.15 || x % 256 < 12) continue; c.fillStyle = "#b98f70"; c.fillRect(x + 2, y - 1, 3, 3); c.fillStyle = k[Math.floor(rnd() * k.length)]; c.fillRect(x, y + 2, 7, 7); } }); x.wrapS = T.RepeatWrapping; x.repeat.set(9, 1); return x; }, crowd = stands("#141c30"), noonCrowd = stands("#8b97ad");
+    const tint = [], ring = (r0, r1, z0, z1, m, d) => { if (d) tint.push([m, `#${m.color.getHexString()}`, d, m.map && noonCrowd, m.map]); const g = new T.CylinderGeometry(r1, r0, z1 - z0, 72, 1, true), q = new T.Mesh(g, m); q.position.y = (z0 + z1) / 2; s.add(q); }; const B2 = { side: T.BackSide, fog: false };
+    ring(118, 118, 0, 9, flatM("#17406b", B2), "#1f5f9e"); ring(118.1, 118.6, 9, 9.7, flatM("#ffd23f", B2)); ring(119, 152, 9.6, 40, flatM("#8b94ab", { ...B2, map: crowd }), "#e6e9f0"); ring(152, 152, 40, 45, flatM("#1f3157", B2), "#5b7fb0"); ring(152, 185, 45, 72, flatM("#5a647d", { ...B2, map: crowd }), "#c9d0dd");
     for (let i = 0; i < 10; i++) { const a = (i + 0.5) * Math.PI / 5, m = new T.Mesh(new T.BoxGeometry(24, 4, 1), flatM("#fffbe8", { fog: false })); m.position.set(180 * Math.sin(a), 84, 180 * Math.cos(a)); m.lookAt(0, 20, 0); s.add(m); }
+    const dusk = sky("#0a1022", "#1a2c55", "#101a33", 0.5), noon = sky("#3585d6", "#79b6ec", "#bfdff5", 0.5);
+    const light = () => { const d = day(); s.background = d ? noon : dusk; s.fog.color.set(d ? "#8fc4a0" : "#1b3a34"); up.intensity = d ? 2.6 : 2; sun.intensity = d ? 2.6 : 2; tint.forEach(([m, a, b, x, y]) => { m.color.set(d ? b : a); if (x) m.map = d ? x : y; }); }; light(); addEventListener("themechange", () => { light(); this.draw(0); });
     this.live = new T.Group(); s.add(this.live); this.drag();
     this.ro = new ResizeObserver(() => { this.size(); this.draw(0); });
   }

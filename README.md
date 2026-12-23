@@ -5,7 +5,7 @@ Hawk-Eye 光学システムで計測される「バットスピード・スイ�
 
 **Live:** [https://yasumorishima.github.io/mlb-bat-tracking-dashboard/](https://yasumorishima.github.io/mlb-bat-tracking-dashboard/)
 
-English / 日本語 対応 | スマホ対応 | 待ち時間なし（数字はすべて事前計算）
+English / 日本語 対応 | スマホ対応 | ライト／ダーク切り替え | 待ち時間なし（数字はすべて事前計算）
 
 ## ひと目でわかる
 
