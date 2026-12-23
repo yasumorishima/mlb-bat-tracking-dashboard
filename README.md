@@ -21,6 +21,8 @@ English / 日本語 対応 | スマホ対応 | ライト／ダーク切り替え
 
 **どこまでが計測値？** バットの速さ、当たる瞬間の向き、振りの傾き、立つ位置、当てる位置は、Hawk-Eye（全球場のカメラ）の計測の平均です。体の動き、構え、振り終わり、球の動きは、だれでも同じ形で描いた絵です。
 
+**まわりの球場は？** 最初の選手の球団の本拠地と、まわりの街です（大谷翔平ならドジャー・スタジアム）。フェンスの距離は Baseball Savant、建物の場所は © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)（[ODbL](https://opendatacommons.org/licenses/odbl/)）、客席・色・屋根は実物に似せて描いた絵です。
+
 *GIF は 2026-12-23 に `docs/demo/capture.js` でサイトの画面を1コマずつ撮り、`docs/demo/make_gif.py` で字幕を付けたものです。*
 
 ```mermaid

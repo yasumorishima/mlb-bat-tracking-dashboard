@@ -1,6 +1,7 @@
 /* The swings of swing.js in 3D, side by side. three.js r170 (MIT) is in vendor/.
  * One stage for the page: Stage.on(host) moves it, load(list, view) puts players on it. */
 import * as T from "./vendor/three.module.min.js";
+import { backdrop } from "./backdrop.js";
 const W = window.Swing, v3 = (x, y, z) => new T.Vector3(x, z, -y), V = p => v3(p[0], p[1], p[2]), DOWN = new T.Vector3(0, -1, 0), UP = new T.Vector3(0, 1, 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = u => u * u * (3 - 2 * u), RAD = Math.PI / 180;
 const lam = (color, o) => new T.MeshLambertMaterial({ color, ...o }), flatM = (color, o) => new T.MeshBasicMaterial({ color, ...o });
@@ -38,21 +39,23 @@ const day = () => document.documentElement.dataset.theme === "light";
 class Stage {
   constructor() {
     this.r = new T.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); this.el = this.r.domElement;
-    const s = this.s = new T.Scene(); this.cam = new T.PerspectiveCamera(34, 1.6, 0.3, 400); this.look = new T.Vector3(); this.eye = new T.Vector3(); this.lanes = []; this.view = "speed"; this.yaw = this.pitch = 0; this.zoom = 1; this.t = 0; this.on = false;
+    const s = this.s = new T.Scene(); this.cam = new T.PerspectiveCamera(34, 1.6, 0.3, 12000); this.look = new T.Vector3(); this.eye = new T.Vector3(); this.lanes = []; this.view = "speed"; this.yaw = this.pitch = 0; this.zoom = 1; this.t = 0; this.on = false;
     s.fog = new T.Fog("#1b3a34", 60, 190);
     const up = new T.HemisphereLight("#e8efff", "#58634c", 2); s.add(up); const sun = new T.DirectionalLight("#fff3d8", 2); sun.position.set(-18, 40, -30); s.add(sun); const back = new T.DirectionalLight("#8fb4ff", 1); back.position.set(20, 25, 35); s.add(back);
     const grass = canvas(512, 512, (c, w, h) => { c.fillStyle = "#2f7a3b"; c.fillRect(0, 0, w, h); c.fillStyle = "#2a6f36"; c.fillRect(0, 0, w / 2, h); for (let i = 0; i < 9000; i++) { c.fillStyle = i % 2 ? "rgba(255,255,255,.03)" : "rgba(0,0,0,.05)"; c.fillRect(rnd() * w, rnd() * h, 1, 2); } }); grass.wrapS = grass.wrapT = T.RepeatWrapping; grass.repeat.set(16, 16);
-    const f = new T.Mesh(new T.CircleGeometry(130, 48), lam("#fff", { map: grass })); f.rotation.x = -Math.PI / 2; f.position.y = -0.02; s.add(f); 
+    const f = new T.Mesh(new T.CircleGeometry(130, 48), lam("#fff", { map: grass })); f.rotation.x = -Math.PI / 2; f.position.y = -0.02; const usual = new T.Group(); s.add(usual); usual.add(f); this.real = backdrop(s, 1, [0, 0], usual, 24); 
     // wall and stands around, far away
     const stands = base => { const x = canvas(1024, 256, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); const k = ["#e9e4da", "#c9d3e6", "#d4574c", "#3f6fc4", "#f0c14b", "#8d99b3", "#5b6780"]; for (let y = 6; y < h; y += 13) for (let x = 3; x < w; x += 8) { if (rnd() < 0.15 || x % 256 < 12) continue; c.fillStyle = "#b98f70"; c.fillRect(x + 2, y - 1, 3, 3); c.fillStyle = k[Math.floor(rnd() * k.length)]; c.fillRect(x, y + 2, 7, 7); } }); x.wrapS = T.RepeatWrapping; x.repeat.set(9, 1); return x; }, crowd = stands("#141c30"), noonCrowd = stands("#8b97ad");
-    const tint = [], ring = (r0, r1, z0, z1, m, d) => { if (d) tint.push([m, `#${m.color.getHexString()}`, d, m.map && noonCrowd, m.map]); const g = new T.CylinderGeometry(r1, r0, z1 - z0, 72, 1, true), q = new T.Mesh(g, m); q.position.y = (z0 + z1) / 2; s.add(q); }; const B2 = { side: T.BackSide, fog: false };
+    const tint = [], ring = (r0, r1, z0, z1, m, d) => { if (d) tint.push([m, `#${m.color.getHexString()}`, d, m.map && noonCrowd, m.map]); const g = new T.CylinderGeometry(r1, r0, z1 - z0, 72, 1, true), q = new T.Mesh(g, m); q.position.y = (z0 + z1) / 2; usual.add(q); }; const B2 = { side: T.BackSide, fog: false };
     ring(118, 118, 0, 9, flatM("#17406b", B2), "#1f5f9e"); ring(118.1, 118.6, 9, 9.7, flatM("#ffd23f", B2)); ring(119, 152, 9.6, 40, flatM("#8b94ab", { ...B2, map: crowd }), "#e6e9f0"); ring(152, 152, 40, 45, flatM("#1f3157", B2), "#5b7fb0"); ring(152, 185, 45, 72, flatM("#5a647d", { ...B2, map: crowd }), "#c9d0dd");
-    for (let i = 0; i < 10; i++) { const a = (i + 0.5) * Math.PI / 5, m = new T.Mesh(new T.BoxGeometry(24, 4, 1), flatM("#fffbe8", { fog: false })); m.position.set(180 * Math.sin(a), 84, 180 * Math.cos(a)); m.lookAt(0, 20, 0); s.add(m); }
+    for (let i = 0; i < 10; i++) { const a = (i + 0.5) * Math.PI / 5, m = new T.Mesh(new T.BoxGeometry(24, 4, 1), flatM("#fffbe8", { fog: false })); m.position.set(180 * Math.sin(a), 84, 180 * Math.cos(a)); m.lookAt(0, 20, 0); usual.add(m); }
     const dusk = sky("#0a1022", "#1a2c55", "#101a33", 0.5), noon = sky("#3585d6", "#79b6ec", "#bfdff5", 0.5);
-    const light = () => { const d = day(); s.background = d ? noon : dusk; s.fog.color.set(d ? "#8fc4a0" : "#1b3a34"); up.intensity = d ? 2.6 : 2; sun.intensity = d ? 2.6 : 2; tint.forEach(([m, a, b, x, y]) => { m.color.set(d ? b : a); if (x) m.map = d ? x : y; }); }; light(); addEventListener("themechange", () => { light(); this.draw(0); });
+    const light = () => { const d = day(); s.background = d ? noon : dusk; this.real.light(d); const f = this.real.park; s.fog.near = f ? 1400 : 60; s.fog.far = f ? 9000 : 190; s.fog.color.set(f ? (d ? "#b9dcf4" : "#24406c") : d ? "#8fc4a0" : "#1b3a34"); up.intensity = d ? 2.6 : 2; sun.intensity = d ? 2.6 : 2; tint.forEach(([m, a, b, x, y]) => { m.color.set(d ? b : a); if (x) m.map = d ? x : y; }); }; this.light = light; light(); addEventListener("themechange", () => { light(); this.draw(0); });
     this.live = new T.Group(); s.add(this.live); this.drag();
     this.ro = new ResizeObserver(() => { this.size(); this.draw(0); });
   }
+  /* The real ballpark around the players (Parks.get), or the usual one. */
+  place(f) { this.real.show(f); this.light(); this.draw(0); }
   move(host) { if (this.host === host && this.el.parentNode === host) return; this.ro.disconnect(); this.host = host; host.prepend(this.el); this.ro.observe(host); this.size(); }
   size() { const w = this.host.clientWidth || 640, h = this.host.clientHeight || 400; this.r.setSize(w, h, false); this.cam.aspect = w * (this.rows || 1) / h; this.cam.updateProjectionMatrix(); this.cut = true; }
   drag() {
@@ -63,11 +66,12 @@ class Stage {
   /* list: [{o: Swing.make(row), color, plain: true for the average}]; together: everybody at one plate (two players). */
   load(list, view, { cols = list.length, rows = 1, gap = 9, near = 0 } = {}) {
     this.live.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); } }); this.live.clear(); this.view = view; this.race = W.race(list.map(q => q.o)); this.D = view === "speed" ? this.race.end : Math.max(...list.map(q => q.o.T1)); this.held = view !== "speed"; this.gap = gap; this.near = near; this.cols = cols; this.rows = rows; this.size();
+    this.back = view === "speed" && !!this.real.park; // in a real ballpark the speed is seen from behind the plate, with the field and the town in the picture
     const from = this.from = -list[0].o.side; // seen from the side, the players stand one behind the other
-    this.lanes = list.map((q, i) => { const row = Math.floor(i / cols), n = Math.min(cols, list.length - row * cols), k = (i - row * cols - (n - 1) / 2) * this.gap, L = view === "angle" ? this.lane(q, 0, k * from) : this.lane(q, -k, 0); L.row = row; return L; }); this.yaw = this.pitch = 0; this.zoom = 1; this.cut = true; this.at(0);
+    this.lanes = list.map((q, i) => { const row = Math.floor(i / cols), n = Math.min(cols, list.length - row * cols), k = (i - row * cols - (n - 1) / 2) * this.gap, L = view === "angle" ? this.lane(q, 0, k * from) : this.lane(q, this.back ? k : -k, 0); L.row = row; return L; }); this.yaw = this.pitch = 0; this.zoom = 1; this.cut = true; this.at(0);
   }
   lane({ o, color }, x, y) {
-    const g = new T.Group(); if (this.view !== "angle") x -= o.side * 1.2; g.position.copy(v3(x, y, 0)); this.live.add(g); const add = (...m) => { g.add(...m); return m[0]; }, B = batter(color), K = bat("#e0ac68"); add(B.g, K, ...B.hands);
+    const g = new T.Group(); if (this.view !== "angle") x -= o.side * (this.back ? 2.3 : 1.2); g.position.copy(v3(x, y, 0)); this.live.add(g); const add = (...m) => { g.add(...m); return m[0]; }, B = batter(color), K = bat("#e0ac68"); add(B.g, K, ...B.hands);
     const floor = (w, h, px, y, c) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), flatM(c)); m.rotation.x = -Math.PI / 2; m.position.copy(v3(px, y, 0.03)); add(m); };
     const dirt = new T.Mesh(new T.CircleGeometry(Math.min(6.4, this.gap * 0.62), 40), lam("#a9683f")); dirt.rotation.x = -Math.PI / 2; dirt.position.copy(v3(0, 0.7, (x + y) * 0.0004 + 0.02)); add(dirt);
     const s = o.side, bx = s * 0.71 + s * 0.5; for (const y of [-2.29, 3.71]) floor(s ? 3.2 : 3, 0.18, bx + s * 1.6, y, "#e8e4da"); for (const e of [0, 3.2]) floor(0.18, 6, bx + s * e, 0.71, "#e8e4da");
@@ -102,8 +106,8 @@ class Stage {
     if (this.view === "angle") { look = [0, 1.2, 3.4]; a = this.from * Math.PI / 2; up = 0.07; d = fit(w + 11 - this.near, 8.4) + 3; }
     else if (this.view === "tilt") { look = [0, 1, 3.7]; a = 0; up = 0.06; d = fit(w + 11 - this.near, 9.2); }
     else if (this.view === "place") { look = [0, 0.2, 1.4]; a = 0; up = 1.02; d = fit(w + 9.5 - this.near, 9.5) + 3; }
-    else { look = [0, 1, n > 1 ? 3.7 : 3.4]; a = n > 1 ? 0.12 : -same * 0.55; up = 0.24; d = fit(w + 9 - this.near, 8.8); }
-    a += this.yaw; up = clamp(up + this.pitch, 0.02, 1.45); d *= this.zoom * 1.04; const L = v3(...look), E = v3(look[0] + d * Math.sin(a) * Math.cos(up), look[1] + d * Math.cos(a) * Math.cos(up), Math.max(0.5, look[2] + d * Math.sin(up))), k = this.cut ? 1 : 1 - Math.exp(-dt * 5); this.cut = false; this.eye.lerp(E, k); this.look.lerp(L, k); this.cam.position.copy(this.eye); this.cam.lookAt(this.look);
+    else { look = [0, 1, n > 1 ? 3.7 : 3.4]; a = this.back ? Math.PI + (n > 1 ? 0.1 : same * 0.4) : n > 1 ? 0.12 : -same * 0.55; up = this.back ? 0.17 : 0.24; d = fit(w + 9 - this.near, 8.8); }
+    a += this.yaw; up = clamp(up + this.pitch, 0.02, 1.45); d *= this.zoom * 1.04; const L = v3(...look), E = v3(look[0] + d * Math.sin(a) * Math.cos(up), look[1] + d * Math.cos(a) * Math.cos(up), Math.max(0.5, look[2] + d * Math.sin(up))), k = this.cut ? 1 : 1 - Math.exp(-dt * 5); this.cut = false; this.eye.lerp(E, k); this.look.lerp(L, k); this.cam.position.copy(this.eye); this.real.eye(this.cam.position); this.cam.lookAt(this.look);
   }
   draw(dt = 0.016) { if (!this.host || !this.lanes.length) return; this.camera(dt); const w = this.host.clientWidth, h = this.host.clientHeight / this.rows; this.r.setScissorTest(this.rows > 1);
     for (let i = 0; i < this.rows; i++) { this.lanes.forEach(l => { l.g.visible = l.row === i; }); const y = (this.rows - 1 - i) * h; this.r.setViewport(0, y, w, h); this.r.setScissor(0, y, w, h - (i ? 3 : 0)); this.r.render(this.s, this.cam); } if (this.after) this.after(); }
