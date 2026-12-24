@@ -46,6 +46,18 @@
     }
     return scores.length ? mean(scores) : 0.0;
   }
+  /* What a score is made of: the place of the mean on each measure, 0 = the lowest player, 100 = the highest (the score is their mean). */
+  function parts(players, all, pit) {
+    return (pit ? PIT_SCORE_COLS : BAT_SCORE_COLS.map(c => [c, false])).filter(([c]) => players.some(p => ok(p[c]))).map(([c, inv]) => {
+      const [mn, mx] = minmax(all.map(p => p[c])), at = q => { const r = (mean(q.map(p => p[c])) - mn) / (mx - mn); return 100 * (inv ? 1 - r : r); };
+      return { m: c, score: at(players), avg: at(all), value: mean(players.map(p => p[c])) };
+    });
+  }
+  /* Players in five groups of the same size, from the lowest m to the highest, and how well each group hit (wRC+, 100 = average). */
+  function fifths(players, m) {
+    const s = players.filter(p => ok(p[m]) && ok(p["wRC+"])).sort((a, b) => a[m] - b[m] || a.id - b.id);
+    return [0, 1, 2, 3, 4].map(i => { const g = s.slice(Math.round(s.length * i / 5), Math.round(s.length * (i + 1) / 5)); return { n: g.length, lo: g[0][m], hi: g[g.length - 1][m], v: mean(g.map(p => p["wRC+"])) }; });
+  }
   // "Last, First" -> "First Last" (bat_core.normalize_name)
   function normalizeName(s) {
     const i = s.indexOf(", ");
@@ -134,7 +146,7 @@
   /* Search text without accents. */
   const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-  const api = { rows, ok, mean, minmax, battingScore, pitchingScore, normalizeName, wbcTables, lineupDefaults, topN, standing,
+  const api = { rows, ok, parts, fifths, mean, minmax, battingScore, pitchingScore, normalizeName, wbcTables, lineupDefaults, topN, standing,
     MIN_WBC, enough, scale, fold, POSITIONS, POS_ORDER, stableSortBy };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.BTCalc = api;
