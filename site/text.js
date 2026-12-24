@@ -84,6 +84,12 @@
       cmpNote: (n, min, pit) => `薄い線の1本が選手1人です（${pit ? `${min}イニング以上の投手` : `${min}スイング以上の打者`} ${n}人）。太い線は平均です。`,
       missing: y => `${y}年のデータがない選手：`, remove: "外す",
       monthly: "月ごとのバットスピード", monthlyNote: "線が切れている月は、スイングが少なくデータがありません。縦の目盛りは0から始まっていません。", month: m => `${m}月`,
+      same: {
+        h: { avg_bat_speed: "同じ選手が、前の年よりバットが速くなったら？", ideal_attack_angle_rate: "同じ選手が、前の年より理想の角度で振れるようになったら？", attack_angle: "同じ選手が、前の年より上向きに振るようになったら？", swing_tilt: "同じ選手が、前の年より縦に振るようになったら？" },
+        g: { avg_bat_speed: ["遅くなった選手", "あまり変わらない選手", "速くなった選手"], ideal_attack_angle_rate: ["減った選手", "あまり変わらない選手", "増えた選手"], attack_angle: ["下がった選手", "あまり変わらない選手", "上がった選手"], swing_tilt: ["横振りになった選手", "あまり変わらない選手", "縦振りになった選手"] },
+        yes: (g, y) => `${g}のほうが、成績の上がった人が多くいました。${y ? "" : "ただ、どれだけ上がったかの平均では、はっきりした差とまでは言えません。"}`, no: (a, b) => `「${a}」と「${b}」で、成績の上がった人の割合はほとんど同じでした。`, of: (n, k) => `${n}人のうち${k}人が、前の年よりよく打ちました`,
+        note: (n, [a, b], y, k) => `色のついた玉は、10人のうち何人の成績（wRC+）が上がったか。全体でも、上がったのは${n}人のうち${k}人なので、組どうしの差を見てください。${a}〜${b}年の続いた2年で、どちらの年も200スイング以上だった延べ${n}人を、変わり方の順に同じ人数で3組に分けました。同じ選手どうしの比べ方なので、もともとの体格や才能の差は入りません。${y ? "ただし、けがや体調のように、両方をいっしょに動かす理由があったかもしれません。" : ""}`,
+      },
       why: {
         hitH: { avg_bat_speed: "バットが速いと、本当に打てる？", ideal_attack_angle_rate: "理想の角度で振れると、本当に打てる？", attack_angle: "上向きに振ると、本当に打てる？", swing_tilt: "縦に振ると、本当に打てる？" },
         g: { avg_bat_speed: ["いちばん遅い", "遅め", "まん中", "速め", "いちばん速い"], ideal_attack_angle_rate: ["いちばん少ない", "少なめ", "まん中", "多め", "いちばん多い"], attack_angle: ["いちばん低い", "低め", "まん中", "高め", "いちばん高い"], swing_tilt: ["いちばん横振り", "横め", "まん中", "縦め", "いちばん縦振り"] },
@@ -167,6 +173,12 @@
       missing: y => `No ${y} data for: `, remove: "Remove",
       monthly: "Bat speed by month", monthlyNote: "A gap means too few swings that month. The vertical axis does not start at 0.",
       month: m => ["", "", "", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"][m],
+      same: {
+        h: { avg_bat_speed: "When the same batter swings faster than the year before?", ideal_attack_angle_rate: "When the same batter finds the ideal angle more often?", attack_angle: "When the same batter swings more upward than before?", swing_tilt: "When the same batter swings steeper than before?" },
+        g: { avg_bat_speed: ["Slower than before", "About the same", "Faster than before"], ideal_attack_angle_rate: ["Less often", "About the same", "More often"], attack_angle: ["Lower than before", "About the same", "Higher than before"], swing_tilt: ["Flatter than before", "About the same", "Steeper than before"] },
+        yes: (g, y) => `${g}: more of these batters improved at the plate.${y ? "" : " The average change in batting, though, is not clearly different."}`, no: (a, b) => `"${a}" and "${b}": about the same share improved.`, of: (n, k) => `${k} of ${n} batted better than the year before`,
+        note: (n, [a, b], y, k) => `Coloured balls: how many in ten improved their batting (wRC+). Over all it was ${k} of ${n}, so look at the difference between the groups. ${n} pairs of seasons in a row, ${a}–${b}, with 200 or more swings in both, in three groups of the same size by how much the number changed. The batters are compared with themselves, so build and talent play no part.${y ? " An injury or good health may still move both at once." : ""}`,
+      },
       why: {
         hitH: { avg_bat_speed: "Do fast swings really hit better?", ideal_attack_angle_rate: "Does the ideal angle really help?", attack_angle: "Does swinging upward really help?", swing_tilt: "Does a steep swing really help?" },
         g: { avg_bat_speed: ["Slowest", "Slower", "Middle", "Faster", "Fastest"], ideal_attack_angle_rate: ["Fewest", "Fewer", "Middle", "More", "Most"], attack_angle: ["Lowest", "Lower", "Middle", "Higher", "Highest"], swing_tilt: ["Flattest", "Flatter", "Middle", "Steeper", "Steepest"] },

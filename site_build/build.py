@@ -203,8 +203,34 @@ def season_data(year: int, raw: dict[str, pd.DataFrame]) -> dict:
     }
 
 
-def common_data() -> dict:
+def same_player(seasons: dict[int, dict]) -> dict:
+    """The same batter in two seasons in a row (200 or more swings in both): when his number went up, did his batting?
+
+    Per metric three groups of the same size by the change of the metric: n, its middle change `m`, how many batted better
+    than the year before (`up`), mean change of wRC+ (`w`). `gap` = `w` of the highest minus the lowest group with its 95% half-width."""
+    rows = lambda t: {q[t["cols"].index("id")]: dict(zip(t["cols"], q)) for q in t["rows"]}
+    data = {y: (rows(d["batters"]), rows(d["roster"])) for y, d in seasons.items()}
+    pairs = [(data[y], data[y + 1], i) for y in sorted(data) if y + 1 in data for i in sorted(data[y][0].keys() & data[y + 1][0].keys())]
+    out = {}
+    for m in METRICS:
+        x = []
+        for (a, wa), (b, wb), i in pairs:
+            v = [a[i][m], b[i][m], (wa.get(i) or {}).get("wRC+"), (wb.get(i) or {}).get("wRC+"), a[i]["competitive_swings"], b[i]["competitive_swings"]]
+            if None not in v and min(v[4:]) >= 200:
+                x.append((v[1] - v[0], v[3] - v[2]))
+        if len(x) < 60:
+            continue
+        g = np.array_split(np.array(sorted(x)), 3)
+        w = [q[:, 1] for q in g]
+        out[m] = {"n": len(x), "g": [{"n": len(q), "m": _num(np.median(q[:, 0])), "up": int((q[:, 1] > 0).sum()), "w": _num(q[:, 1].mean())} for q in g],
+                  "gap": [_num(w[2].mean() - w[0].mean()), _num(1.96 * math.sqrt(w[2].var(ddof=1) / len(w[2]) + w[0].var(ddof=1) / len(w[0])))]}
+    return out
+
+
+def common_data(seasons: dict[int, dict]) -> dict:
     return {
+        "same": same_player(seasons),
+        "same_years": [min(seasons), max(seasons)],
         "team_names": bat_core.MLB_TEAM_NAMES,
         "countries": list(WBC_ROSTERS),
         "lineups": MLB_LINEUPS_2025,
@@ -221,19 +247,20 @@ def main(argv=None) -> None:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     built = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    report = {}
+    report, seasons = {}, {}
     for y in a.years:
         raw = fetch(y)
         check_sizes(y, raw)
         d = season_data(y, raw)
         d["built_at"] = built
+        seasons[y] = d
         p = out / f"{y}.json"
         p.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":"), allow_nan=False))
         report[y] = {"batters": len(d["batters"]["rows"]), "pitchers": len(d["pitching"]["rows"]),
                      "monthly": len(d["monthly"]["rows"]), "teams": len(d["teams"]),
                      "wbc": len(d["wbc"]["full"]), "bytes": p.stat().st_size}
         print(y, report[y], flush=True)
-    c = common_data()
+    c = common_data(seasons)
     c["built_at"] = built
     (out / "common.json").write_text(json.dumps(c, ensure_ascii=False, separators=(",", ":")))
     (out / "build_report.json").write_text(json.dumps(report, indent=1))
