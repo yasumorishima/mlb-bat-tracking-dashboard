@@ -275,7 +275,7 @@ const homeOf = async list => { const q = list.map(g => g.q.team).find(c => c && 
 async function swing3d(host, list, v) {
   const x = t(), box = el("div", "stage3", `<div class="view"><div class="tags3" aria-hidden="true"></div><p class="cap3" hidden></p></div>`), view = box.firstChild, ctl = el("div", "ctl3"); host.append(box); box.append(ctl);
   const P = play3d = { over: false, t: 0, on: true, rate: 1 / Swing.SLOW, wait: 0, froze: false }, btn = (txt, label, f) => { const b = el("button", "", txt); b.type = "button"; b.setAttribute("aria-label", label); b.onclick = f; ctl.append(b); return b; };
-  let St; try { St = (await import("./stage.js")).stage(); } catch (e) { if (!P.over) { view.classList.add("no"); view.innerHTML = `<p>${esc(x.no3d)}</p>`; ctl.remove(); } return; }
+  let St; try { St = (await import("./stage.js")).stage(); } catch (e) { if (!P.over) { view.classList.add("no"); view.innerHTML = `<p>${esc(x.no3d)}</p>`; ctl.remove(); host.parentElement.classList.add("no3"); } return; }
   if (P.over) return;
   const slim = view.clientWidth < 520, per = Math.min(list.length, slim ? (list.length > 4 ? 3 : 2) : 4), cols = list.length > per && list.length <= per * 2 ? Math.ceil(list.length / 2) : per, rows = Math.ceil(list.length / cols);
   const short = n => (!slim || n === x.avgMan ? n : /[ァ-ヶ]/.test(n) ? n.split("・").pop() : /[一-龠]/.test(n) ? n : n.replace(/^\S+\s+/, "")); // the family name on a phone
@@ -311,7 +311,7 @@ function pageCompare(p) {
     p.append(el("div", "head hero", `<h1>${esc(sentence(v, a, avg))}</h1>`));
     const list = have.map(g => ({ q: g.q, color: g.color, name: pname(g.q) })); if (S.av) list.push({ q: avg, color: AVG, name: x.avgMan });
     const vs = seg(x.see, VIEWS.map(w => [w, x.views[w]]), v, (w, o) => go({ v3: w }, o), "seg views"); p.append(vs);
-    const host = el("div"); p.append(host); swing3d(host, list, v); p.append(el("p", "lead", esc(x.explain[v])), how3d());
+    const host = el("div"); p.append(host); swing3d(host, list, v); const how = how3d(); how.classList.add("only3"); p.append(el("p", "lead only3", esc(x.explain[v])), how);
     if (v === "angle") p.append(el("div", "tens", have.map(g => { const n = Math.round(g.q.ideal_attack_angle_rate * 10); return `<div><span>${esc(pname(g.q))}</span><span class="balls" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < n ? "in" : ""}"></i>`).join("")}</span><b>${esc(x.ten(n))}</b></div>`; }).join("")));
   } else p.append(el("div", "head", `<h1>${esc(K.pit ? x.cmpTitle : x.cmpEmpty0)}</h1>`));
   if (K.pit && have.length) p.append(el("div", "tens nine", have.map(g => { const k = Math.round(g.q["K/9"]), b = Math.round(g.q["BB/9"]), r = Math.round(g.q.ERA); return `<div><span>${esc(pname(g.q))}</span><span class="balls" aria-hidden="true">${Array.from({ length: 27 }, (_, i) => `<i class="${i < k ? "k" : ""}"></i>`).join("")}</span><b>${esc(x.nine(k, b, r))}</b></div>`; }).join("")), note(x.nineNote));
