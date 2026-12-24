@@ -239,6 +239,7 @@ function pageRank(p) {
   G.lollipop(lp, { rows, avg: shown(m, avg), avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: pick });
   if (extra && top.length) { const r = lp.querySelectorAll("button.lp-row"); r[r.length - 1].before(el("div", "lp-sep")); }
   p.append(note(`${x.avgNote(base.length, K.min, K.pit)}${ja() ? "" : " "}${x.tapHint}`));
+  if (!K.pit) reallyHits(p, m);
   if (extra && found[K.amt] < K.min) p.append(note(`${pname(found)}: ${amount(K, found)}${ja() ? "。" : ". "}${x.below}`));
   const [td, tb] = details("table", x.table);
   tb.append(table([[esc(x.rank)], [esc(x.player), 1], [esc(x.team), 1]].concat(K.ms.map(k => [esc(x.m[k].s)]), [[esc(K.pit ? x.minIp : x.minSw)]]),
@@ -356,6 +357,28 @@ function other(id, pit) { // the name of a player who has no row this season, fr
   return (ja() && PLAYER_JA[id]) || `ID ${id}`;
 }
 
+// ── Grounds: why this number, why this place ─────────────────────────────────
+/* Do players with a higher value really hit better? Five groups of the same size. */
+function reallyHits(p, m) {
+  const x = t().why, ps = D().full.filter(q => q.competitive_swings >= 200), g = C.fifths(ps, m), v = g.map(q => q.v), d = v[4] - v[0], mid = C.mean(ps.map(q => q["wRC+"])), top = Math.max(...v, mid) * 1.02;
+  const e = d > 0 ? 4 : 0, alone = v[e] - Math.max(...v.filter((_, i) => i !== e)) >= Math.abs(d) / 2; // is it only the group at the end?
+  const s = el("section", "why", `<h2>${esc(x.hitH[m])}</h2><p class="lead">${esc(Math.abs(d) < 8 ? x.hit0 : alone ? x.hit1(x.g[m][e], Math.abs(d) >= 15) : x.hit(m, d > 0, Math.abs(d) >= 15))}</p>
+    <div class="five" role="img" aria-label="${esc(g.map((q, i) => `${x.g[m][i]} ${Math.round(q.v)}`).join(", "))}">${g.map((q, i) => `<div class="${q.v === Math.max(...v) ? "top" : ""}" data-tip="${esc(`${num(m, q.lo)} – ${num(m, q.hi)}`)}"><b>${Math.round(q.v)}</b><i style="height:${(100 * q.v / top).toFixed(1)}%"></i><span>${esc(x.g[m][i])}</span></div>`).join("")}<u style="bottom:calc(var(--lab) + (var(--bar) * ${(mid / top).toFixed(4)}))"></u></div>`);
+  s.append(note(x.hitN(ps.length, Math.round(mid)))); p.append(s);
+}
+/* The players behind a team's number, one row each. */
+function behind(p, team, list, m) {
+  const x = t().why, avg = D().roster_avg[m], up = list.filter(q => q[m] > avg).length, s = el("section", "why nine9", `<h2>${esc(x.nine(team, list.length, t().m[m].n + (m === "avg_bat_speed" ? (ja() ? "（時速km）" : " (mph)") : "")))}</h2><p>${esc(x.above(list.length, up))}</p>`), e = el("div"); s.append(e); p.append(s);
+  G.lollipop(e, { cls: "team", avg: shown(m, avg), avgText: `${t().avg} ${num(m, avg)}`, unit: t().m[m].u, rows: C.stableSortBy(list, q => -q[m]).map((q, i) => ({ id: q.id, rank: i + 1, label: pname(q), value: shown(m, q[m]), text: num(m, q[m]), tip: `${pname(q)}\n${num(m, q[m], true)}` })) });
+}
+/* What a nation's score is made of; first = compared with the nation in second place. */
+function madeOf(bat, pit, r, second) {
+  const x = t().why, f1 = v => (C.ok(v) ? v.toFixed(1) : t().dash), row = (list, all, k) => C.parts(list, all, k).map(q => `<div><span>${esc(x.p[q.m])}<small>${esc(num(q.m, q.value, true))}</small></span><i><b style="width:${Math.max(0, Math.min(100, q.score)).toFixed(1)}%"></b><u style="left:${q.avg.toFixed(1)}%"></u></i><strong>${q.score.toFixed(0)}</strong></div>`).join("");
+  const head = (n, k) => `<h4>${esc(n)} <b>${esc(x.pts(f1(r[k])))}</b>${second && C.ok(second[k]) ? `<small>${esc(x.second(cplain(second.country), f1(second[k])))}</small>` : ""}</h4>`;
+  const b = second && r.batting_score > second.batting_score, q = second && r.pitching_score > second.pitching_score;
+  return `<div class="made">${second ? `<p class="lead">${esc(x.whyFirst(cplain(second.country), b, q))}</p>` : ""}${bat.length ? head(t().bat, "batting_score") + row(bat, D().bat, false) : ""}${pit.length ? head(t().pit, "pitching_score") + row(pit, D().pit, true) : ""}${bat.length && pit.length ? `<p class="tot">${esc(x.total(f1(r.batting_score), f1(r.pitching_score), f1(r.overall_score)))}</p>` : ""}<p>${esc(x.madeN)}</p></div>`;
+}
+
 // ── Teams ────────────────────────────────────────────────────────────────────
 let teamSort = ["overall_score", -1];
 function pageTeam(p) {
@@ -370,6 +393,7 @@ function pageTeam(p) {
   G.lollipop(lp, { cls: "team", avg: shown(m, avg), avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: id => go({ v: "build", tm: ts[id].team, ls: "" }).then(() => scrollTo(0, 0)),
     rows: ts.map((r, i) => ({ id: i, rank: i + 1, label: tname(r.team), value: shown(m, r.values[m]), text: num(m, r.values[m]), tip: `${tname(r.team)}\n${num(m, r.values[m], true)}\n${x.avg}${ja() ? "との差" : " diff."} ${diff(m, r.values[m] - avg)}` })) });
   p.append(note(x.teamNote));
+  behind(p, tname(b.team), d.team_order[b.team].slice(0, b.n).map(i => d.full.find(q => q.id === i)), m);
   p.append(el("h2", "", esc(x.scTitle)), note(x.scNote));
   const both = d.teams.filter(r => C.ok(r.pit_score));
   chart(p, e => G.scatter(e, { xl: x.bat, yl: x.pit, label: x.scTitle, pts: both.map(r => ({ x: r.bat_score, y: r.pit_score, label: tname(r.team), tip: `${tname(r.team)}\n${x.bat} ${r.bat_score.toFixed(1)}  ${x.pit} ${r.pit_score.toFixed(1)}` })) }));
@@ -406,6 +430,7 @@ function buildTeam(p, d, x) {
   const opts = players.map(q => [q.id, pname(q)]);
   w.querySelectorAll("[data-s]").forEach(s => { const i = Number(s.dataset.s); s.replaceWith(sel(C.POSITIONS[i], opts, slots[i], (v, o) => { const n = slots.slice(); n[i] = Number(v); go({ tm, ls: n.join(".") }, Object.assign({ replace: true }, o)); }, true)); });
   w.classList.add("build"); p.append(w);
+  behind(p, tname(tm), uniq, "avg_bat_speed");
   p.append(goto3d(x.team3d, uniq.slice(0, 6).map(q => q.id), "speed"));
   if (slots.join() !== first.join()) { const b = el("button", "linkb", esc(x.back)); b.type = "button"; b.onclick = () => go({ ls: "" }); p.append(b); }
   BAT.forEach(m => p.append(note(`${x.m[m].s === x.m[m].n ? x.m[m].n : `${x.m[m].s}（${x.m[m].n}）`.replace("（", ja() ? "（" : " (").replace("）", ja() ? "）" : ")")}${ja() ? "：" : ": "}${x.m[m].d}`)));
@@ -422,13 +447,13 @@ function pageWbc(p) {
   const bar = el("div", "bar"); bar.append(season()); p.append(bar);
   const f1 = v => (C.ok(v) ? v.toFixed(1) : x.dash);
   const sub = r => `${x.bat} ${f1(r.batting_score)}${ja() ? "　" : ", "}${x.pit} ${f1(r.pitching_score)}`;
-  p.append(headline(x.wbcHead(S.y), cname(main[0].country), "", `<b>${f1(main[0].overall_score)}</b>${ja() ? "（" : " ("}${esc(sub(main[0]))}${ja() ? "）" : ")"}<br>${esc(x.wbcSub(main.length))}`), note(x.wbcNote(S.y)));
+  p.append(headline(x.wbcHead(S.y), cname(main[0].country), "", `<b>${f1(main[0].overall_score)}</b>${ja() ? "（" : " ("}${esc(sub(main[0]))}${ja() ? "）" : ")"}<br>${esc(x.wbcSub(main.length))}`), note(x.wbcNote(S.y)), el("section", "why", `<h2>${esc(x.why.made(cplain(main[0].country)))}</h2>${madeOf(W.cb[main[0].country], W.cp[main[0].country], main[0], main[1])}`));
   const nation = (r, i) => {
     const c = r.country, mine = own.length && oc === c, e = el("details", "nation"); e.dataset.k = `n${c}`;
     e.innerHTML = `<summary><span class="muted">${i === null ? "" : esc(x.places(i + 1))}</span><span>${esc(cname(c))}<small>${esc(sub(r))}<br>${esc(x.nb)} ${r.n_batters}${ja() ? "人・" : ", "}${esc(x.np)} ${r.n_pitchers}${ja() ? "人" : ""}</small></span><b>${C.ok(r.pitching_score) ? f1(r.overall_score) : x.dash}</b></summary>`;
     const b = el("div", "dbody"); e.append(b);
     const list = a => a.map(q => esc(pname(q))).join(ja() ? "、" : ", ") || x.dash;
-    b.innerHTML = `<p><b>${esc(x.batters)}</b> ${list(W.cb[c])}</p><p><b>${esc(x.pitchers)}</b> ${list(W.cp[c])}</p>`;
+    b.innerHTML = `${madeOf(W.cb[c], W.cp[c], r)}<p><b>${esc(x.batters)}</b> ${list(W.cb[c])}</p><p><b>${esc(x.pitchers)}</b> ${list(W.cp[c])}</p>`;
     b.append(goto3d(x.nation3d, C.topN(W.cb[c], "avg_bat_speed", 6).map(q => q.id), "speed"));
     if (ids[c].bat.length > 1) {
       b.append(el("p", "", `<b>${esc(x.wbcPick)}</b>`), note(x.wbcPickNote));
