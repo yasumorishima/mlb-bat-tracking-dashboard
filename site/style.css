@@ -7,7 +7,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
-[hidden] { display: none !important; }
+[hidden] { display: none !important; } .no3 .only3 { display: none; } /* .no3: a page whose 3D picture could not be drawn */
 a { color: var(--dn); }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
