@@ -28,6 +28,11 @@ function num(m, v, unit) { // a value as shown
   if (m === "avg_bat_speed" && unit && ja()) return `時速${s} km`;
   return s + (unit ? t().m[m].u : t().m[m].u === "%" || t().m[m].u === "°" ? t().m[m].u : "");
 }
+/* the difference of the two numbers as they are shown, so that the subtraction works on the page */
+function gapOf(m, a, b) {
+  const d = parseFloat(num(m, a)) - parseFloat(num(m, b));
+  return diff(m, m === "ideal_attack_angle_rate" ? d / 100 : m === "avg_bat_speed" && ja() ? d / KMH : d);
+}
 function diff(m, d) { // signed difference; 0 after rounding has no sign
   const s = num(m, Math.abs(d), true).replaceAll("%", ja() ? "ポイント" : " points"), zero = !/[1-9]/.test(s);
   return `${zero ? "±" : d > 0 ? "+" : "−"}${s.replace(" ", "\u00a0")}`;
@@ -205,7 +210,7 @@ function pageRank(p) {
   if (top.length) {
     const b = top[0];
     p.append(headline(`${x.headIn(S.y, scope.join(ja() ? "・" : ", "))}${ja() ? x.head[m][flip ? 1 : 0] : x.head[m][flip ? 1 : 0].replace(/^The/, "the").replace(/^(Most|Least)/, s => s.toLowerCase())}`, pname(b), tname(b.team),
-      `<b>${esc(num(m, b[m], true))}</b>${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b[m] - avg)))}`));
+      `<b>${esc(num(m, b[m], true))}</b>${ja() ? "。" : ". "}${esc(x.vsAvg(gapOf(m, b[m], avg)))}`));
   }
   if (top.length && !K.pit) p.append(goto3d(x.see3d, top.slice(0, 3).map(q => q.id), VIEW_OF[m]));
   p.append(metric(K.ms, m, (v, o) => go({ m: v, o: "0" }, o)), note(x.m[m].d));
@@ -364,7 +369,15 @@ function reallyHits(p, m) {
   const e = d > 0 ? 4 : 0, alone = v[e] - Math.max(...v.filter((_, i) => i !== e)) >= Math.abs(d) / 2; // is it only the group at the end?
   const s = el("section", "why", `<h2>${esc(x.hitH[m])}</h2><p class="lead">${esc(Math.abs(d) < 8 ? x.hit0 : alone ? x.hit1(x.g[m][e], Math.abs(d) >= 15) : x.hit(m, d > 0, Math.abs(d) >= 15))}</p>
     <div class="five" role="img" aria-label="${esc(g.map((q, i) => `${x.g[m][i]} ${Math.round(q.v)}`).join(", "))}">${g.map((q, i) => `<div class="${q.v === Math.max(...v) ? "top" : ""}" data-tip="${esc(`${num(m, q.lo)} – ${num(m, q.hi)}`)}"><b>${Math.round(q.v)}</b><i style="height:${(100 * q.v / top).toFixed(1)}%"></i><span>${esc(x.g[m][i])}</span></div>`).join("")}<u style="bottom:calc(var(--lab) + (var(--bar) * ${(mid / top).toFixed(4)}))"></u></div>`);
-  s.append(note(x.hitN(ps.length, Math.round(mid)))); p.append(s);
+  s.append(note(x.hitN(ps.length, Math.round(mid)))); p.append(s); samePlayer(p, m);
+}
+/* The same batter in two seasons: when his number went up, did he bat better? (common.json, site_build same_player) */
+function samePlayer(p, m) {
+  const z = t().same, q = (COMMON.same || {})[m]; if (!q) return;
+  const [a, , c] = q.g, d = c.up / c.n - a.up / a.n, half = 1.96 * Math.sqrt([a, c].reduce((v, g) => v + g.up / g.n * (1 - g.up / g.n) / g.n, 0)); // the share who improved, as the balls show it
+  const sure = Math.abs(d) > half, mean = Math.abs(q.gap[0]) > q.gap[1], s = el("section", "why samep", `<h2>${esc(z.h[m])}</h2><p class="lead">${esc(sure ? z.yes(z.g[m][d > 0 ? 2 : 0], mean) : z.no(z.g[m][0], z.g[m][2]))}</p>
+    ${q.g.map((g, i) => `<div class="sr${i === 1 ? " mid" : ""}"><b>${esc(z.g[m][i])}</b><i class="tb" aria-hidden="true">${Array.from({ length: 10 }, (_, k) => `<u style="--f:${Math.round(100 * Math.min(1, Math.max(0, 10 * g.up / g.n - k)))}%"></u>`).join("")}</i><span>${esc(z.of(g.n, g.up))}</span></div>`).join("")}`);
+  s.append(note(z.note(q.n, COMMON.same_years, sure, q.g.reduce((v, g) => v + g.up, 0)))); p.append(s);
 }
 /* The players behind a team's number, one row each. */
 function behind(p, team, list, m) {
@@ -387,7 +400,7 @@ function pageTeam(p) {
   if (S.v === "build") { buildTeam(p, d, x); return; }
   const m = BAT.includes(S.m) ? S.m : "avg_bat_speed", avg = d.roster_avg[m];
   const ts = C.stableSortBy(d.teams, r => -r.values[m]), b = ts[0];
-  p.append(headline(x.teamHead(S.y, m), tname(b.team), "", `<b>${esc(num(m, b.values[m], true))}</b>${ja() ? "。" : ". "}${esc(x.vsAvg(diff(m, b.values[m] - avg)))}`));
+  p.append(headline(x.teamHead(S.y, m), tname(b.team), "", `<b>${esc(num(m, b.values[m], true))}</b>${ja() ? "。" : ". "}${esc(x.vsAvg(gapOf(m, b.values[m], avg)))}`));
   p.append(metric(BAT, m, (v, o) => go({ m: v, k: "bat" }, o)), note(x.m[m].d));
   const lp = el("div"); p.append(lp);
   G.lollipop(lp, { cls: "team", avg: shown(m, avg), avgText: `${x.avg} ${num(m, avg)}`, unit: x.m[m].u, onPick: id => go({ v: "build", tm: ts[id].team, ls: "" }).then(() => scrollTo(0, 0)),

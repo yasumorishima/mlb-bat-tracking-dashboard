@@ -146,7 +146,7 @@ def node_calc(data):
         tmp = ROOT / ".pytest_cache" / "site_check"
         tmp.mkdir(parents=True, exist_ok=True)
         (tmp / "season.json").write_text(json.dumps(data))
-        (tmp / "common.json").write_text(json.dumps(build.common_data(), ensure_ascii=False))
+        (tmp / "common.json").write_text(json.dumps(build.common_data({YEAR: data}), ensure_ascii=False))
         out = subprocess.run(["node", str(ROOT / "tests" / "site_calc_check.js"), str(tmp / "season.json"), str(tmp / "common.json")],
                              capture_output=True, text=True, check=True)
         _NODE[key] = json.loads(out.stdout)
@@ -225,3 +225,14 @@ def test_swings_move_as_measured(data):
         f.write_text(json.dumps(data), encoding="utf-8")
         out = subprocess.run(["node", str(ROOT / "tests" / "site_swing_check.js"), str(f)], capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_same_player_groups():
+    """The same batter in two seasons: only pairs with 200 swings in both, thirds by the change, improvements counted."""
+    cols = ["id", "avg_bat_speed", "attack_angle", "ideal_attack_angle_rate", "swing_tilt", "competitive_swings"]
+    one = [[i, 70.0, 5.0, 0.5, 30.0, 300] for i in range(92)]
+    two = [[i, 70.0 + (i - 45) / 10, 5.0, 0.5, 30.0, 300 if i < 90 else 199] for i in range(92)]
+    w = lambda f: {"cols": ["id", "Team", "wRC+"], "rows": [[i, "X", f(i)] for i in range(92)]}
+    r = build.same_player({2024: {"batters": {"cols": cols, "rows": one}, "roster": w(lambda i: 100)},
+                           2025: {"batters": {"cols": cols, "rows": two}, "roster": w(lambda i: 110 if i >= 60 else 90)}})["avg_bat_speed"]
+    assert r["n"] == 90 and [(g["n"], g["up"], g["w"]) for g in r["g"]] == [(30, 0, -10), (30, 0, -10), (30, 30, 10)] and r["gap"] == [20, 0]
