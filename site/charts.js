@@ -3,6 +3,7 @@
   "use strict";
   const C = root.BTCalc;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const wrap = s => esc(s).replace(/・/g, "・<wbr>"); // a long name breaks between its parts and is never cut
   const tickText = (v, step, u) => (v * (u === "%" ? 100 : 1)).toFixed(Math.max(0, -Math.floor(Math.log10(step * (u === "%" ? 100 : 1)) + 1e-9)));
 
   /* Ranked rows: a dot at the value, and a stem from the average line to the dot, so the length drawn
@@ -17,7 +18,7 @@
       const x = pct(r.value), up = r.value >= o.avg;
       return `<${tag} class="lp-row${r.on ? " on" : ""}"${o.onPick ? ` type="button" data-id="${esc(r.id)}"` : ""} data-tip="${esc(r.tip || "")}">
         <span class="lp-rank">${r.rank === undefined ? "" : esc(r.rank)}</span>
-        <span class="lp-name">${esc(r.label)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
+        <span class="lp-name"><span class="nm">${wrap(r.label)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>
         <span class="lp-track"><i class="lp-avg" style="left:${a}%"></i><i class="lp-stem ${up ? "up" : "dn"}" style="left:${Math.min(a, x)}%;width:${Math.abs(x - a)}%"></i><i class="lp-dot ${up ? "up" : "dn"}" style="left:${x}%"></i></span>
         <span class="lp-val">${esc(r.text)}</span></${tag}>`;
     }).join("");
@@ -101,5 +102,5 @@
     addEventListener("scroll", () => { tip.hidden = true; }, { passive: true });
     return () => { tip.hidden = true; };
   }
-  root.BTCharts = { lollipop, strip, lines, scatter, tooltips, esc };
+  root.BTCharts = { lollipop, strip, lines, scatter, tooltips, esc, wrap };
 })(typeof globalThis !== "undefined" ? globalThis : this);
