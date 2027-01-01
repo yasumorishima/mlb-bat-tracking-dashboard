@@ -109,7 +109,7 @@ class Stage {
     else { look = [0, 1, n > 1 ? 3.7 : 3.4]; a = this.back ? Math.PI + (n > 1 ? 0.1 : same * 0.4) : n > 1 ? 0.12 : -same * 0.55; up = this.back ? 0.17 : 0.24; d = fit(w + 9 - this.near, 8.8); }
     a += this.yaw; up = clamp(up + this.pitch, 0.02, 1.45); d *= this.zoom * 1.04; const L = v3(...look), E = v3(look[0] + d * Math.sin(a) * Math.cos(up), look[1] + d * Math.cos(a) * Math.cos(up), Math.max(0.5, look[2] + d * Math.sin(up))), k = this.cut ? 1 : 1 - Math.exp(-dt * 5); this.cut = false; this.eye.lerp(E, k); this.look.lerp(L, k); this.cam.position.copy(this.eye); this.real.eye(this.cam.position); this.cam.lookAt(this.look);
   }
-  draw(dt = 0.016) { if (!this.host || !this.lanes.length) return; this.camera(dt); const w = this.host.clientWidth, h = this.host.clientHeight / this.rows; this.r.setScissorTest(this.rows > 1);
+  draw(dt = 0.016) { if (!this.host || !this.lanes.length || !this.host.clientHeight) return; /* no room yet: page being changed */ this.camera(dt); const w = this.host.clientWidth, h = this.host.clientHeight / this.rows; this.r.setScissorTest(this.rows > 1);
     for (let i = 0; i < this.rows; i++) { this.lanes.forEach(l => { l.g.visible = l.row === i; }); const y = (this.rows - 1 - i) * h; this.r.setViewport(0, y, w, h); this.r.setScissor(0, y, w, h - (i ? 3 : 0)); this.r.render(this.s, this.cam); } if (this.after) this.after(); }
   /* Where a point (feet) of player i is on the picture, in px. */
   spot(i, p) { const L = this.lanes[i], v = V(p).add(L.g.position), h = this.host.clientHeight / this.rows; v.project(this.cam); return [(v.x + 1) / 2 * this.host.clientWidth, (1 - v.y) / 2 * h + L.row * h, L.row * h]; }
