@@ -73,4 +73,4 @@ await p.goto(U+'#rank?k=pit');await p.reload();await p.waitForSelector('.lp-row'
 ok(!/NaN|undefined|null/.test(await p.locator('body').innerText()),'nan');
 const q=await c.newPage();await q.route('**/2026.json',r=>r.fulfill({status:500,body:''}));await q.goto(U);await q.waitForSelector('.alert');ok(await q.locator('button.plain').count()===1,'fail');
 }
-console.log(PART||'all',n,'checks,',bad,'bad');await b.close()})().catch(e=>{console.log('STOP',e.message.slice(0,400));process.exit(1)})
+console.log(PART||'all',n,'checks,',bad,'bad');process.exitCode=bad?1:0;await b.close()})().catch(e=>{console.log('STOP',e.message.slice(0,400));process.exit(1)})

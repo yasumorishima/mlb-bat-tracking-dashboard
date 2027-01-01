@@ -69,7 +69,7 @@ function toHash(s = S) {
 function fromHash() {
   const [pg, q] = location.hash.slice(1).split("?"), s = Object.assign({}, DEF, { y: COMMON.years[0] });
   if (PAGES.includes(pg)) s.page = pg;
-  new URLSearchParams(q || "").forEach((v, k) => { if (k in DEF && k !== "page") s[k] = typeof DEF[k] === "number" ? Number(v) : v; });
+  new URLSearchParams(q || "").forEach((v, k) => { if (Object.hasOwn(DEF, k) && k !== "page") s[k] = typeof DEF[k] === "number" ? Number(v) : v; });
   s.y = COMMON.years.includes(Number(s.y)) ? Number(s.y) : COMMON.years[0];
   if (!["bat", "pit"].includes(s.k)) s.k = "bat";
   if (!(s.k === "pit" ? PIT : BAT).includes(s.m)) s.m = s.k === "pit" ? "ERA" : "avg_bat_speed";
@@ -77,7 +77,7 @@ function fromHash() {
   if (!MIN.pit.includes(s.minp)) s.minp = DEF.minp;
   if (!SHOW.includes(s.n)) s.n = DEF.n;
   if (!["", "R", "L"].includes(s.hand)) s.hand = "";
-  if (!(s.t in TEAM_JA)) s.t = "";
+  if (!Object.hasOwn(TEAM_JA, s.t)) s.t = "";
   if (!COMMON.countries.includes(s.c)) s.c = "";
   if (!["all", "build"].includes(s.v)) s.v = "all";
   if (!VIEWS.includes(s.v3)) s.v3 = "speed";
@@ -283,7 +283,7 @@ function rankCard(K, have, base, v) {
 function picked(K) { // ids chosen for this kind; the first view shows a few well-known players
   const s = S[K.pit ? "p" : "b"];
   if (s === "-") return [];
-  if (s) return s.split(".").map(Number).filter(Boolean).slice(0, 6);
+  if (s) return [...new Set(s.split(".").map(Number).filter(Boolean))].slice(0, 6);
   return FIRST[S.k].filter(i => K.all.some(q => q.id === i));
 }
 function goto3d(text, ids, v3) { const b = el("button", "b3", `<i></i>${esc(text)}`); b.type = "button"; b.onclick = () => { go({ page: "compare", k: "bat", b: ids.join("."), v3 }); scrollTo(0, 0); }; return b; }
@@ -491,7 +491,7 @@ function buildTeam(p, d, x) {
 // ── WBC nations ──────────────────────────────────────────────────────────────
 function pageWbc(p) {
   const d = D(), x = t(), ids = d.wbc.ids;
-  const [oc, os] = S.w.split("~"), own = COMMON.countries.includes(oc) && os ? os.split(".").map(Number).filter(i => ids[oc].bat.includes(i)).slice(0, 9) : [];
+  const [oc, os] = S.w.split("~"), own = COMMON.countries.includes(oc) && os ? [...new Set(os.split("."))].map(Number).filter(i => ids[oc].bat.includes(i)).slice(0, 9) : [];
   const W = C.wbcTables(d.bat, d.pit, ids, own.length ? { [oc]: own } : null);
   const base = own.length ? C.wbcTables(d.bat, d.pit, ids, null) : W; // who is ranked depends on the full roster, not on the hand-picked nine
   const okC = new Set(base.full.filter(C.enough).map(r => r.country));
