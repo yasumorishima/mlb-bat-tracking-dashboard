@@ -36,6 +36,7 @@ Site (Japanese/English) for MLB bat-tracking metrics: rankings, player compariso
 - 2026-12-29 (cloud, owner: go on with the design check on a phone): the 3D picture was drawn outside a browser (the page's own code and three.js on a software WebGL2) at 360 / 390 / 412 / 1280 px, all four views, light and dark. One fault fixed: with three batters in a row on a phone, a long name (クロウ＝アームストロング) was pushed down onto the batter's face; it now stands at the feet (seen from above: at the bottom) when there is no room above (`St.after` in `app.js`). `tests/site_browser_check.js` was not run (no browser here).
 - 2027-01-01 (cloud, owner: 「バグ出し」): the same player twice in an address was shown twice; an unknown club in the address printed program text as its name. `tests/site_odd_check.js` (new) fails on the version before. Existing checks also ended with exit 0 although they printed NG: `site_theme_check.js` (all 5 copies) and `site_browser_check.js` now exit 1.
 - 2027-01-01 (cloud, same request): the WebGL warning "glScissor: height < 0" on a phone came from drawing the second row of batters while the picture had no height (page being changed); `draw()` in `stage.js` now waits until there is room. Check in `tests/site_odd_check.js` (fails on the version before).
+- 2027-01-02 (cloud, owner: 「githubリードミー更新あれば」): README film retaken from the site of 2026-12-28.
 
 ## Cloud reachability (measured 2026-11-01, cloud session; obsolete: the Streamlit app was deleted 2026-12-04)
 | Check | Result | Proof |

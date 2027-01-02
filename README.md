@@ -23,7 +23,7 @@ English / 日本語 対応 | スマホ対応 | ライト／ダーク切り替え
 
 **まわりの球場は？** 最初の選手の球団の本拠地と、まわりの街です（大谷翔平ならドジャー・スタジアム）。フェンスの距離は Baseball Savant、建物の場所は © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)（[ODbL](https://opendatacommons.org/licenses/odbl/)）、客席・色・屋根は実物に似せて描いた絵です。
 
-*GIF は 2026-12-23 に `docs/demo/capture.js` でサイトの画面を1コマずつ撮り、`docs/demo/make_gif.py` で字幕を付けたものです。*
+*GIF は 2027-01-02 に `docs/demo/capture.js` でサイトの画面を1コマずつ撮り、`docs/demo/make_gif.py` で字幕を付けたものです。*
 
 ```mermaid
 flowchart LR
